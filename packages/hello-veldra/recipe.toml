@@ -1,0 +1,34 @@
+# Recipe for hello-veldra
+# The canonical test package for Veldra Linux.
+# Verifies that vld install, files, verify, and remove work end-to-end.
+
+[meta]
+name = "hello-veldra"
+version = "0.1.0"
+epoch = 0
+description = "Test package for Veldra Linux — verifies package manager operation"
+license = "MIT"
+homepage = "https://veldra.org"
+maintainer = "Veldra Team <packages@veldra.org>"
+
+[source]
+# No upstream source — files are bundled in the recipe directory
+local = true
+
+[build]
+depends = []
+script = ""
+
+[install]
+script = """
+install -Dm755 "$RECIPE_DIR/files/usr/bin/hello-veldra" \
+               "$DESTDIR/usr/bin/hello-veldra"
+
+install -Dm644 "$RECIPE_DIR/files/usr/share/doc/hello-veldra/README" \
+               "$DESTDIR/usr/share/doc/hello-veldra/README"
+"""
+
+[package]
+depends = ["bash"]
+provides = []
+conflicts = []

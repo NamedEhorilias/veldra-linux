@@ -1,0 +1,5 @@
+#!/bin/sh
+# hello-veldra — test package for Veldra Linux
+# This script verifies that the package manager is working correctly.
+echo "Hello from Veldra Linux!"
+echo "If you see this message, vld install and vapp run are both working."

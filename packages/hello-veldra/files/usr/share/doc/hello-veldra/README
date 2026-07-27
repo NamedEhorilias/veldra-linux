@@ -1,0 +1,31 @@
+# hello-veldra
+
+Test package for Veldra Linux.
+
+Installs a simple shell script to `/usr/bin/hello-veldra` that prints a greeting.
+Used to verify that `vld install`, `vld files`, `vld verify`, and `vld remove` all work correctly.
+
+## Usage
+
+```bash
+# Build (requires vld-build, Phase 3)
+# vld source build ./recipe.toml
+
+# For now, build the .vldpkg using the Rust test helper:
+# cargo test -p vld -- test_build_hello_package --nocapture
+
+# Install
+vld install ./hello-veldra-0.1.0-x86_64.vldpkg
+
+# Verify install
+hello-veldra
+
+# Check files
+vld files hello-veldra
+
+# Verify integrity
+vld verify hello-veldra
+
+# Remove
+vld remove hello-veldra
+```
