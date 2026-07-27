@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Veldra Linux — Small Logo (simplified for small sizes)
+  Reduced detail for 16-64px usage (favicons, panel icons).
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Veldra Linux Logo (Small)</title>
+
+  <!-- Simplified triangular shape -->
+  <path d="
+    M 35 4
+    L 39 8 L 44 16 L 48 26 L 52 36
+    L 54 44 L 54 52 L 51 57 L 46 58
+    L 38 57 L 28 54 L 19 48 L 12 42
+    L 9 37 L 10 33 L 15 28 L 24 20
+    L 33 13 L 35 8 Z
+  " fill="currentColor"/>
+
+  <!-- Simplified cuts (3 instead of 5) -->
+  <path d="
+    M 14 38 L 20 32 L 30 24 L 38 20
+    L 36 22 L 28 28 L 19 35 L 14 40 Z
+  " fill="white" fill-opacity="0"/>
+
+  <path d="
+    M 19 48 L 26 42 L 35 34 L 43 28
+    L 41 31 L 34 37 L 26 44 L 20 50 Z
+  " fill="white" fill-opacity="0"/>
+
+  <path d="
+    M 32 55 L 39 49 L 46 43 L 52 38
+    L 51 41 L 45 46 L 38 51 L 33 55 Z
+  " fill="white" fill-opacity="0"/>
+</svg>

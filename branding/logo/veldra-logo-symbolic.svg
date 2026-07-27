@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Veldra Linux — Symbolic Logo (uses currentColor)
+  Can be recolored via CSS or SVG fill inheritance.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>Veldra Linux Logo (Symbolic)</title>
+
+  <!-- Main silhouette using currentColor for recoloring -->
+  <path d="
+    M 280 52
+    L 310 72 L 345 135 L 370 195 L 395 260 L 415 320
+    L 425 370 L 430 410 L 425 435 L 405 455 L 370 462
+    L 320 460 L 260 448 L 200 428 L 150 400 L 110 370
+    L 85 340 L 78 320 L 82 305 L 95 290 L 120 268
+    L 155 242 L 195 215 L 240 180 L 270 150 L 285 120
+    L 278 85 Z
+  " fill="currentColor"/>
+
+  <!-- Cuts are transparent (show background) -->
+  <path d="
+    M 258 148 L 265 130 L 272 112 L 278 95
+    L 275 80 L 268 100 L 260 125 Z
+  " fill="white" fill-opacity="0"/>
+
+  <path d="
+    M 118 310 L 140 288 L 175 258 L 215 228 L 258 198
+    L 290 178 L 305 168 L 295 180 L 260 210 L 220 245
+    L 178 278 L 140 308 L 122 322 Z
+  " fill="white" fill-opacity="0"/>
+
+  <path d="
+    M 145 370 L 172 345 L 210 315 L 255 282 L 300 252
+    L 340 228 L 358 218 L 345 238 L 305 268 L 260 300
+    L 215 335 L 175 362 L 150 382 Z
+  " fill="white" fill-opacity="0"/>
+
+  <path d="
+    M 195 418 L 225 395 L 265 365 L 310 332 L 350 302
+    L 385 278 L 405 265 L 398 282 L 365 310 L 325 340
+    L 280 372 L 235 400 L 200 428 Z
+  " fill="white" fill-opacity="0"/>
+
+  <path d="
+    M 270 442 L 300 420 L 335 395 L 370 368 L 400 345
+    L 418 335 L 415 348 L 390 370 L 355 395 L 315 418
+    L 278 440 Z
+  " fill="white" fill-opacity="0"/>
+</svg>

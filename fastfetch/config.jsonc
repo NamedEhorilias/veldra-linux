@@ -1,0 +1,100 @@
+// Veldra Linux — System Fastfetch Configuration
+// Path: /usr/share/veldra/fastfetch/config.jsonc
+//
+// This is the system-level Fastfetch configuration for Veldra Linux.
+// User-level overrides: ~/.config/fastfetch/config.jsonc
+// Do NOT modify this file directly — it will be overwritten on updates.
+{
+    "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+
+    "logo": {
+        "source": "/usr/share/veldra/fastfetch/veldra.txt",
+        "padding": {
+            "top": 1,
+            "left": 2,
+            "right": 3
+        },
+        "color": {
+            "1": "white",
+            "2": "bright_black"
+        }
+    },
+
+    "display": {
+        "separator": "  ",
+        "color": {
+            "keys": "bright_cyan",
+            "title": "bright_white"
+        }
+    },
+
+    "modules": [
+        "title",
+        "separator",
+        {
+            "type": "os",
+            "key": "OS"
+        },
+        {
+            "type": "kernel",
+            "key": "Kernel"
+        },
+        {
+            "type": "uptime",
+            "key": "Uptime"
+        },
+        {
+            "type": "packages",
+            "key": "Packages"
+        },
+        {
+            "type": "shell",
+            "key": "Shell"
+        },
+        {
+            "type": "terminal",
+            "key": "Terminal"
+        },
+        {
+            "type": "de",
+            "key": "DE"
+        },
+        {
+            "type": "wm",
+            "key": "WM"
+        },
+        {
+            "type": "display",
+            "key": "Resolution"
+        },
+        "separator",
+        {
+            "type": "cpu",
+            "key": "CPU"
+        },
+        {
+            "type": "gpu",
+            "key": "GPU"
+        },
+        {
+            "type": "memory",
+            "key": "Memory"
+        },
+        {
+            "type": "swap",
+            "key": "Swap"
+        },
+        {
+            "type": "disk",
+            "key": "Disk",
+            "format": "{1} / {2} ({3})"
+        },
+        "separator",
+        {
+            "type": "locale",
+            "key": "Locale"
+        },
+        "break",
+        "colors"
+    ]
+}

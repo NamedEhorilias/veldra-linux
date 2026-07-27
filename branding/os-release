@@ -1,0 +1,17 @@
+# /etc/os-release template for Veldra Linux
+# This file is generated during system build. Do not edit manually.
+# See: https://www.freedesktop.org/software/systemd/man/os-release.html
+
+NAME="Veldra Linux"
+ID=veldra
+ID_LIKE=
+VERSION_ID=0.1.0
+VERSION="0.1.0 (Obsidian)"
+VERSION_CODENAME=obsidian
+PRETTY_NAME="Veldra Linux 0.1.0 (Obsidian)"
+ANSI_COLOR="0;36"
+HOME_URL="https://veldra.org"
+DOCUMENTATION_URL="https://docs.veldra.org"
+SUPPORT_URL="https://github.com/veldra/veldra/discussions"
+BUG_REPORT_URL="https://github.com/veldra/veldra/issues"
+LOGO=veldra-logo
