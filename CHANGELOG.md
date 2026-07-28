@@ -6,6 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added — Phase 3: Bootstrap rootfs (2026-07-28)
+- `bootstrap/setup-rootfs.sh` — reproducible script: downloads Gentoo stage3 OpenRC,
+  verifies SHA256, extracts, strips all Gentoo branding, applies Veldra identity
+- `bootstrap/enter-chroot.sh` — interactive chroot entry with bind-mounts (requires sudo)
+- `bootstrap/test-rootfs.sh` — rootless smoke test (20 checks) via `unshare -r`
+- `bootstrap/.gitignore` — excludes rootfs/ and stage3/ (build artifacts, ~1.5 GB)
+- Rootfs configuration applied:
+  - `/etc/os-release`: Veldra Linux 0.1.0
+  - `/etc/hostname`: veldra
+  - `/etc/fstab`, `/etc/hosts`, `/etc/locale.conf`, `/etc/timezone`
+  - OpenRC: removed systemd shims, enabled net.lo + dhcpcd + sshd in default runlevel
+  - `/etc/doas.conf`: wheel group has nopass doas access
+  - `/etc/profile.d/veldra.sh`: Veldra shell prompt and greeting
+  - `/etc/motd`: Veldra MOTD
+  - Users: root (password: veldra, dev-only) + veldra:1000 (wheel)
+  - vld and vapp binaries installed to `/usr/bin/`
+  - libgcc_s.so.1 symlinked in `/lib64/` for Rust binary deps
+  - Fastfetch config installed to `/usr/share/veldra/fastfetch/`
+- Smoke test results (all 20/20 passed):
+  - vld 0.1.0 and vapp 0.1.0 run from rootfs
+  - Full vld lifecycle: install → list → files → owner → verify → remove
+  - Veldra identity in os-release and hostname
+  - Users and wheel group correctly configured
+- Bootstrap base: Gentoo stage3-amd64-openrc-20260726T160854Z (SHA256 verified)
+  Documented as temporary bootstrap only — not Gentoo, no Gentoo branding in rootfs
+
 ### Added — Phase 1: vapp Prototype (2026-07-27)
 - Rust workspace (`Cargo.toml`, `Cargo.lock`)
 - `vapp` CLI implementation:

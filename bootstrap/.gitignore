@@ -1,0 +1,5 @@
+# bootstrap/rootfs — NOT committed to git
+# The rootfs is large (~1.5GB extracted) and is a build artifact.
+# Regenerate it with: bash bootstrap/setup-rootfs.sh
+rootfs/
+stage3/
