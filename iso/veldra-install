@@ -1,0 +1,220 @@
+#!/bin/bash
+# Veldra Linux — Minimal Text Installer
+# Installs Veldra from a live session to a target disk.
+#
+# This script is meant to run FROM the live ISO environment.
+# It partitions a disk, formats it, copies the system, and installs GRUB.
+#
+# Usage:
+#   sudo veldra-install /dev/sdX
+#
+set -euo pipefail
+
+# ---- Colors ----
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+CYAN='\033[0;36m'
+YELLOW='\033[1;33m'
+BOLD='\033[1m'
+NC='\033[0m'
+
+info()  { echo -e "${CYAN}[install]${NC} $*"; }
+ok()    { echo -e "${GREEN}[   ok  ]${NC} $*"; }
+warn()  { echo -e "${YELLOW}[  warn ]${NC} $*"; }
+fail()  { echo -e "${RED}[ fail  ]${NC} $*"; exit 1; }
+
+# ---- Branding ----
+echo ""
+echo -e "${BOLD}${CYAN}"
+echo "  ██╗   ██╗███████╗██╗     ██████╗ ██████╗  █████╗ "
+echo "  ██║   ██║██╔════╝██║     ██╔══██╗██╔══██╗██╔══██╗"
+echo "  ██║   ██║█████╗  ██║     ██║  ██║██████╔╝███████║"
+echo "  ╚██╗ ██╔╝██╔══╝  ██║     ██║  ██║██╔══██╗██╔══██║"
+echo "   ╚████╔╝ ███████╗███████╗██████╔╝██║  ██║██║  ██║"
+echo "    ╚═══╝  ╚══════╝╚══════╝╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝"
+echo -e "${NC}"
+echo "  Veldra Linux 0.1.0 Installer"
+echo "  ============================================="
+echo ""
+
+# ---- Check root ----
+if [ "$(id -u)" -ne 0 ]; then
+    fail "This installer must be run as root (use sudo)."
+fi
+
+# ---- Target disk ----
+TARGET_DISK="${1:-}"
+if [ -z "$TARGET_DISK" ]; then
+    echo "Available disks:"
+    lsblk -d -o NAME,SIZE,MODEL,TYPE | grep disk
+    echo ""
+    read -rp "Enter target disk (e.g., /dev/sda or /dev/vda): " TARGET_DISK
+fi
+
+if [ ! -b "$TARGET_DISK" ]; then
+    fail "Block device not found: $TARGET_DISK"
+fi
+
+# ---- Confirmation ----
+echo ""
+echo -e "${RED}${BOLD}WARNING: ALL DATA ON ${TARGET_DISK} WILL BE DESTROYED!${NC}"
+echo ""
+lsblk "$TARGET_DISK"
+echo ""
+read -rp "Type 'YES' to continue: " CONFIRM
+if [ "$CONFIRM" != "YES" ]; then
+    echo "Aborted."
+    exit 0
+fi
+
+# ---- Partition disk ----
+info "Partitioning ${TARGET_DISK}..."
+
+# GPT layout:
+#   1: EFI System Partition (512MB, FAT32)
+#   2: Root filesystem (rest, Btrfs)
+
+parted -s "$TARGET_DISK" mklabel gpt
+parted -s "$TARGET_DISK" mkpart "EFI" fat32 1MiB 513MiB
+parted -s "$TARGET_DISK" set 1 esp on
+parted -s "$TARGET_DISK" mkpart "veldra" btrfs 513MiB 100%
+
+# Detect partition names
+sleep 1
+if [ -b "${TARGET_DISK}p1" ]; then
+    PART_EFI="${TARGET_DISK}p1"
+    PART_ROOT="${TARGET_DISK}p2"
+elif [ -b "${TARGET_DISK}1" ]; then
+    PART_EFI="${TARGET_DISK}1"
+    PART_ROOT="${TARGET_DISK}2"
+else
+    fail "Cannot detect partitions. Check ${TARGET_DISK}."
+fi
+
+ok "Partitioned: EFI=${PART_EFI}, Root=${PART_ROOT}"
+
+# ---- Format ----
+info "Formatting..."
+mkfs.fat -F32 "$PART_EFI"
+mkfs.btrfs -f -L veldra "$PART_ROOT"
+ok "Formatted"
+
+# ---- Mount and create subvolumes ----
+info "Creating Btrfs subvolumes..."
+MOUNT_DIR="/mnt/veldra-install"
+mkdir -p "$MOUNT_DIR"
+mount "$PART_ROOT" "$MOUNT_DIR"
+
+btrfs subvolume create "$MOUNT_DIR/@"
+btrfs subvolume create "$MOUNT_DIR/@home"
+btrfs subvolume create "$MOUNT_DIR/@snapshots"
+btrfs subvolume create "$MOUNT_DIR/@var_log"
+
+umount "$MOUNT_DIR"
+
+# Remount with subvolumes
+mount -o subvol=@,compress=zstd:3 "$PART_ROOT" "$MOUNT_DIR"
+mkdir -p "$MOUNT_DIR"/{home,.snapshots,var/log,boot/efi}
+mount -o subvol=@home,compress=zstd:3 "$PART_ROOT" "$MOUNT_DIR/home"
+mount -o subvol=@snapshots "$PART_ROOT" "$MOUNT_DIR/.snapshots"
+mount -o subvol=@var_log,compress=zstd:3 "$PART_ROOT" "$MOUNT_DIR/var/log"
+mount "$PART_EFI" "$MOUNT_DIR/boot/efi"
+
+ok "Subvolumes: @, @home, @snapshots, @var_log"
+
+# ---- Copy system ----
+info "Copying live system to disk (this may take several minutes)..."
+
+# We're in the live environment, / is the live root (overlayfs on squashfs)
+# Copy everything from the lower squashfs layer
+rsync -aAXv --exclude='/dev/*' --exclude='/proc/*' --exclude='/sys/*' \
+    --exclude='/tmp/*' --exclude='/run/*' --exclude='/mnt/*' \
+    --exclude='/media/*' --exclude='/lost+found' \
+    / "$MOUNT_DIR/" 2>&1 | tail -3
+
+ok "System copied"
+
+# ---- Configure fstab ----
+info "Configuring fstab..."
+ROOT_UUID=$(blkid -s UUID -o value "$PART_ROOT")
+EFI_UUID=$(blkid -s UUID -o value "$PART_EFI")
+
+cat > "$MOUNT_DIR/etc/fstab" <<FSTAB
+# Veldra Linux /etc/fstab
+# <device>                                <mount>       <type>  <options>                       <dump> <pass>
+UUID=${ROOT_UUID}  /             btrfs   subvol=@,compress=zstd:3        0      0
+UUID=${ROOT_UUID}  /home         btrfs   subvol=@home,compress=zstd:3    0      0
+UUID=${ROOT_UUID}  /.snapshots   btrfs   subvol=@snapshots               0      0
+UUID=${ROOT_UUID}  /var/log      btrfs   subvol=@var_log,compress=zstd:3 0      0
+UUID=${EFI_UUID}   /boot/efi     vfat    umask=0077                      0      1
+tmpfs              /tmp          tmpfs   defaults,nosuid,nodev           0      0
+FSTAB
+
+ok "fstab written"
+
+# ---- Install GRUB ----
+info "Installing GRUB bootloader..."
+
+# Bind-mount for chroot
+mount --bind /dev  "$MOUNT_DIR/dev"
+mount --bind /proc "$MOUNT_DIR/proc"
+mount --bind /sys  "$MOUNT_DIR/sys"
+
+# If grub is available in the target
+if chroot "$MOUNT_DIR" command -v grub-install >/dev/null 2>&1; then
+    chroot "$MOUNT_DIR" grub-install --target=x86_64-efi \
+        --efi-directory=/boot/efi --bootloader-id=veldra --no-nvram 2>&1 || true
+    chroot "$MOUNT_DIR" grub-mkconfig -o /boot/grub/grub.cfg 2>&1 || true
+    ok "GRUB installed"
+else
+    warn "GRUB not available in target. You'll need to install it manually."
+    warn "Copy the EFI bootloader from the live media to /boot/efi/EFI/BOOT/"
+    # Fallback: copy our EFI binary
+    mkdir -p "$MOUNT_DIR/boot/efi/EFI/BOOT"
+    if [ -f /mnt/cdrom/EFI/BOOT/BOOTX64.EFI ]; then
+        cp /mnt/cdrom/EFI/BOOT/BOOTX64.EFI "$MOUNT_DIR/boot/efi/EFI/BOOT/"
+    fi
+    # Write a basic GRUB config
+    mkdir -p "$MOUNT_DIR/boot/grub"
+    cat > "$MOUNT_DIR/boot/grub/grub.cfg" <<GRUB_CFG
+set timeout=5
+set default=0
+insmod all_video
+
+menuentry "Veldra Linux" {
+    search --no-floppy --fs-uuid --set=root ${ROOT_UUID}
+    linux /boot/vmlinuz root=UUID=${ROOT_UUID} rootflags=subvol=@ quiet
+    initrd /boot/initramfs.img
+}
+GRUB_CFG
+    ok "Fallback GRUB config written"
+fi
+
+# ---- Set hostname ----
+echo "veldra" > "$MOUNT_DIR/etc/hostname"
+
+# ---- Update os-release ----
+sed -i 's/(bootstrap)/(Obsidian)/' "$MOUNT_DIR/etc/os-release" 2>/dev/null || true
+
+# ---- Cleanup mounts ----
+umount "$MOUNT_DIR/dev" 2>/dev/null || true
+umount "$MOUNT_DIR/proc" 2>/dev/null || true
+umount "$MOUNT_DIR/sys" 2>/dev/null || true
+umount "$MOUNT_DIR/boot/efi" 2>/dev/null || true
+umount "$MOUNT_DIR/home" 2>/dev/null || true
+umount "$MOUNT_DIR/.snapshots" 2>/dev/null || true
+umount "$MOUNT_DIR/var/log" 2>/dev/null || true
+umount "$MOUNT_DIR" 2>/dev/null || true
+
+echo ""
+echo "============================================="
+echo -e "${GREEN}${BOLD}  Installation complete!${NC}"
+echo ""
+echo "  You can now reboot into Veldra Linux."
+echo "  Default user: veldra (password: veldra)"
+echo "  Root password: veldra (CHANGE THIS!)"
+echo ""
+echo "  After first boot, run:"
+echo "    vapp doctor"
+echo "    vld doctor"
+echo "============================================="

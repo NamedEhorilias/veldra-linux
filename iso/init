@@ -1,0 +1,131 @@
+#!/bin/sh
+# Veldra Linux — Live ISO minimal init
+# This script runs as PID 1 inside the initramfs.
+# It mounts the squashfs root, sets up overlayfs for writes,
+# and switches root to the live system.
+
+# ---- Early setup ----
+export PATH=/usr/bin:/usr/sbin:/bin:/sbin
+
+mount -t proc     proc     /proc
+mount -t sysfs    sysfs    /sys
+mount -t devtmpfs devtmpfs /dev
+mkdir -p /dev/pts /dev/shm
+mount -t devpts   devpts   /dev/pts
+mount -t tmpfs    tmpfs    /dev/shm
+
+# Parse kernel command line
+LIVE_MEDIA=""
+ROOT_LABEL="VELDRA_LIVE"
+for opt in $(cat /proc/cmdline); do
+    case "$opt" in
+        root=*)     LIVE_MEDIA="${opt#root=}" ;;
+        label=*)    ROOT_LABEL="${opt#label=}" ;;
+    esac
+done
+
+echo ""
+echo "  ▄█   █▄     ▄████████  ▄█       ████████▄     ▄████████    ▄████████"
+echo "  ███   ███   ███    ███ ███       ███   ▀███   ███    ███   ███    ███"
+echo "  ███   ███   ███    █▀  ███       ███    ███   ███    ███   ███    ███"
+echo "  ███   ███  ▄███▄▄▄     ███       ███    ███  ▄███▄▄▄▄██▀  ███    ███"
+echo "  ███   ███ ▀▀███▀▀▀     ███       ███    ███ ▀▀███▀▀▀▀▀   ▀███████████"
+echo "   ███ ███    ███    █▄  ███       ███    ███ ▀███████████   ███    ███"
+echo "    ▀███▀     ███    ███ ███▌    ▄ ███   ▄███   ███    ███   ███    ███"
+echo "     ███      ██████████ █████▄▄██ ████████▀    ███    ███   ███    █▀"
+echo ""
+echo "  Veldra Linux 0.1.0 — loading live system..."
+echo ""
+
+# ---- Load essential kernel modules ----
+echo "[init] Loading kernel modules..."
+for mod in loop squashfs overlay isofs sr_mod cdrom ata_piix \
+           ahci sd_mod virtio virtio_pci virtio_blk virtio_scsi \
+           virtio_net; do
+    modprobe "$mod" 2>/dev/null || true
+done
+echo "[init] Kernel modules loaded"
+
+# ---- Find and mount the ISO media ----
+echo "[init] Waiting for block devices..."
+sleep 2
+
+mkdir -p /mnt/media /mnt/root /mnt/overlay /mnt/work /mnt/newroot
+
+# Try to find the live media by label
+MEDIA_FOUND=0
+
+# Wait up to 10 seconds for the device to appear
+for i in $(seq 1 20); do
+    # Try by label
+    if [ -b "/dev/disk/by-label/${ROOT_LABEL}" ]; then
+        mount -o ro "/dev/disk/by-label/${ROOT_LABEL}" /mnt/media 2>/dev/null && MEDIA_FOUND=1 && break
+    fi
+
+    # Try common CD-ROM devices
+    for dev in /dev/sr0 /dev/sr1 /dev/cdrom /dev/loop0; do
+        if [ -b "$dev" ]; then
+            mount -o ro "$dev" /mnt/media 2>/dev/null && MEDIA_FOUND=1 && break 2
+        fi
+    done
+
+    # Try virtio block devices (QEMU)
+    for dev in /dev/vda /dev/vdb /dev/sda /dev/sdb; do
+        if [ -b "$dev" ]; then
+            mount -o ro "$dev" /mnt/media 2>/dev/null && MEDIA_FOUND=1 && break 2
+        fi
+    done
+
+    sleep 0.5
+done
+
+if [ "$MEDIA_FOUND" = "0" ]; then
+    echo "[init] ERROR: Could not find live media!"
+    echo "[init] Tried label=${ROOT_LABEL}, /dev/sr0, /dev/cdrom, /dev/vda"
+    echo "[init] Available block devices:"
+    ls -la /dev/sr* /dev/sd* /dev/vd* /dev/loop* 2>/dev/null
+    echo "[init] Dropping to rescue shell..."
+    exec /bin/sh
+fi
+
+echo "[init] Live media mounted from $(mount | grep /mnt/media | awk '{print $1}')"
+
+# ---- Mount the squashfs ----
+if [ ! -f /mnt/media/live/veldra.sfs ]; then
+    echo "[init] ERROR: /live/veldra.sfs not found on media!"
+    echo "[init] Contents of media:"
+    ls -la /mnt/media/ /mnt/media/live/ 2>/dev/null
+    echo "[init] Dropping to rescue shell..."
+    exec /bin/sh
+fi
+
+mount -t squashfs -o ro /mnt/media/live/veldra.sfs /mnt/root
+echo "[init] Squashfs root mounted"
+
+# ---- Setup overlayfs for writable layer ----
+mount -t tmpfs tmpfs /mnt/overlay
+mkdir -p /mnt/overlay/upper /mnt/overlay/work
+
+mount -t overlay overlay \
+    -o lowerdir=/mnt/root,upperdir=/mnt/overlay/upper,workdir=/mnt/overlay/work \
+    /mnt/newroot
+
+echo "[init] Overlay filesystem ready (squashfs + tmpfs)"
+
+# ---- Move virtual filesystems to newroot ----
+mkdir -p /mnt/newroot/proc /mnt/newroot/sys /mnt/newroot/dev /mnt/newroot/run /mnt/newroot/tmp
+
+mount --move /proc /mnt/newroot/proc
+mount --move /sys  /mnt/newroot/sys
+mount --move /dev  /mnt/newroot/dev
+mount -t tmpfs tmpfs /mnt/newroot/run
+mount -t tmpfs tmpfs /mnt/newroot/tmp
+
+# Keep media mounted for reference
+mkdir -p /mnt/newroot/mnt/cdrom
+mount --move /mnt/media /mnt/newroot/mnt/cdrom 2>/dev/null || true
+
+echo "[init] Switching root..."
+
+# ---- Switch root ----
+exec switch_root /mnt/newroot /sbin/init

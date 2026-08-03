@@ -1,0 +1,5 @@
+# Build artifacts — not committed to git
+work/
+*.iso
+*.sfs
+*.img

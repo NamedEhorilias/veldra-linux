@@ -1,0 +1,12 @@
+# Rust target directory
+/target/
+
+# ISO temporary files (managed by iso/.gitignore)
+/iso/work/
+/iso/*.iso
+/iso/*.sfs
+/iso/*.img
+
+# Bootstrap rootfs (managed by bootstrap/.gitignore)
+/bootstrap/rootfs/
+/bootstrap/stage3/

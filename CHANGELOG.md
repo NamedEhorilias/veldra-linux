@@ -6,7 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Added — Phase 3: Bootstrap rootfs (2026-07-28)
+### Added — Phase 4: Live ISO (2026-08-03)
+- `iso/build-iso.sh` — reproducible Live ISO build script:
+  - Generates hybrid BIOS/UEFI bootable ISO (`veldra-0.1.0-live-amd64.iso`, ~816MB)
+  - Packages kernel, compressed ZSTD squashfs rootfs (`/live/veldra.sfs`), and custom initramfs
+  - BIOS boot via ISOLINUX (`isolinux.bin`)
+  - UEFI boot via GRUB (`BOOTX64.EFI` + FAT12 `efi.img`)
+- `iso/init` — standalone initramfs PID 1 script:
+  - Loads kernel modules (`loop`, `squashfs`, `overlay`, `isofs`, `sr_mod`, `virtio`)
+  - Discovers media by label (`VELDRA_LIVE`), mounts squashfs + OverlayFS (`tmpfs` upper)
+  - Performs `switch_root` to `/sbin/init` (OpenRC)
+- `iso/veldra-install` — CLI text installer:
+  - GPT disk layout with 512MB EFI System Partition + Btrfs root
+  - Btrfs subvolumes setup (`@`, `@home`, `@snapshots`, `@var_log`)
+  - Copies live system to disk and generates `/etc/fstab` with UUIDs
+- `iso/test-qemu.sh` — QEMU script for testing ISO in UEFI or BIOS mode
+- `docs/ISO.md` — Live ISO architecture, layout, boot flow, and testing specifications
+
+### Added — Phase 2: Package Manager Foundation (2026-07-27)
+- `vld` package manager in Rust (`.vldpkg` format, SQLite DB, BLAKE3 checksums)
+- Commands: `install`, `remove`, `list`, `files`, `owner`, `verify`, `info`, `search`, `doctor`
+- `packages/hello-veldra` — test package definition and binary
+- 31 passing unit and integration tests for `vld`
+
 - `bootstrap/setup-rootfs.sh` — reproducible script: downloads Gentoo stage3 OpenRC,
   verifies SHA256, extracts, strips all Gentoo branding, applies Veldra identity
 - `bootstrap/enter-chroot.sh` — interactive chroot entry with bind-mounts (requires sudo)
