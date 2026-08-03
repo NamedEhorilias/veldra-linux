@@ -39,10 +39,8 @@ echo ""
 
 # ---- Load essential kernel modules ----
 echo "[init] Loading kernel modules..."
-for mod in loop squashfs overlay isofs sr_mod cdrom ata_piix \
-           ahci sd_mod virtio virtio_pci virtio_blk virtio_scsi \
-           virtio_net; do
-    modprobe "$mod" 2>/dev/null || true
+find /lib/modules -name "*.ko" | while read -r modfile; do
+    insmod "$modfile" 2>/dev/null || true
 done
 echo "[init] Kernel modules loaded"
 
