@@ -160,7 +160,12 @@ for f in modules.dep modules.dep.bin modules.alias modules.alias.bin \
         "${INITRAMFS_DIR}/lib/modules/${KERNEL_VERSION}/" 2>/dev/null || true
 done
 
-ok "  Kernel modules copied to initramfs"
+# Decompress any compressed kernel modules (.ko.xz / .ko.zst) so busybox can load them
+info "  Decompressing kernel modules for initramfs..."
+find "${INITRAMFS_DIR}/lib/modules" -name "*.ko.xz" -exec unxz {} + 2>/dev/null || true
+find "${INITRAMFS_DIR}/lib/modules" -name "*.ko.zst" -exec zstd -d --rm {} + 2>/dev/null || true
+
+ok "  Kernel modules decompressed and ready"
 
 # Copy modprobe and kmod (if available)
 if [ -f "${ROOTFS}/sbin/modprobe" ]; then

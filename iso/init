@@ -59,13 +59,13 @@ MEDIA_FOUND=0
 for i in $(seq 1 20); do
     # Try by label
     if [ -b "/dev/disk/by-label/${ROOT_LABEL}" ]; then
-        mount -o ro "/dev/disk/by-label/${ROOT_LABEL}" /mnt/media 2>/dev/null && MEDIA_FOUND=1 && break
+        mount -t iso9660 -o ro "/dev/disk/by-label/${ROOT_LABEL}" /mnt/media 2>/dev/null && MEDIA_FOUND=1 && break
     fi
 
     # Try common CD-ROM devices
     for dev in /dev/sr0 /dev/sr1 /dev/cdrom /dev/loop0; do
         if [ -b "$dev" ]; then
-            mount -o ro "$dev" /mnt/media 2>/dev/null && MEDIA_FOUND=1 && break 2
+            mount -t iso9660 -o ro "$dev" /mnt/media 2>/dev/null && MEDIA_FOUND=1 && break 2
         fi
     done
 
