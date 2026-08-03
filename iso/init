@@ -85,7 +85,10 @@ if [ "$MEDIA_FOUND" = "0" ]; then
     echo "[init] Available block devices:"
     ls -la /dev/sr* /dev/sd* /dev/vd* /dev/loop* 2>/dev/null
     echo "[init] Dropping to rescue shell..."
-    exec /bin/sh
+    while true; do
+        /bin/sh
+        sleep 1
+    done
 fi
 
 echo "[init] Live media mounted from $(mount | grep /mnt/media | awk '{print $1}')"
@@ -96,7 +99,10 @@ if [ ! -f /mnt/media/live/veldra.sfs ]; then
     echo "[init] Contents of media:"
     ls -la /mnt/media/ /mnt/media/live/ 2>/dev/null
     echo "[init] Dropping to rescue shell..."
-    exec /bin/sh
+    while true; do
+        /bin/sh
+        sleep 1
+    done
 fi
 
 mount -t squashfs -o ro /mnt/media/live/veldra.sfs /mnt/root
@@ -125,7 +131,13 @@ mount -t tmpfs tmpfs /mnt/newroot/tmp
 mkdir -p /mnt/newroot/mnt/cdrom
 mount --move /mnt/media /mnt/newroot/mnt/cdrom 2>/dev/null || true
 
-echo "[init] Switching root..."
+echo "[init] Switching root to OpenRC..."
 
 # ---- Switch root ----
-exec switch_root /mnt/newroot /sbin/init
+exec switch_root /mnt/newroot /sbin/init || {
+    echo "[init] ERROR: switch_root failed!"
+    while true; do
+        /bin/sh
+        sleep 1
+    done
+}
