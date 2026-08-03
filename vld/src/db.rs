@@ -139,7 +139,7 @@ impl Database {
         )?;
 
         let mut file_stmt = self.conn.prepare(
-            "INSERT INTO files (package_name, path, checksum, file_type)
+            "INSERT OR REPLACE INTO files (package_name, path, checksum, file_type)
              VALUES (?1, ?2, ?3, ?4)",
         )?;
         for f in files {

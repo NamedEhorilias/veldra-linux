@@ -122,16 +122,46 @@ fn cmd_install(
     let db = db::Database::open(root)?;
 
     for pkg_arg in packages {
-        let path = std::path::Path::new(pkg_arg);
+        let mut resolved_path: Option<PathBuf> = None;
+        let direct_path = std::path::Path::new(pkg_arg);
 
-        // Local .vldpkg file
-        if path.exists() && pkg_arg.ends_with(".vldpkg") {
-            let parsed = package::parse_package(path)?;
+        // 1. Direct path check
+        if direct_path.exists() && pkg_arg.ends_with(".vldpkg") {
+            resolved_path = Some(direct_path.to_path_buf());
+        } else {
+            // 2. Search in root repository /usr/share/veldra/packages/
+            let search_dirs = vec![
+                root.join("usr/share/veldra/packages"),
+                root.join("var/cache/vld/packages"),
+                PathBuf::from("/usr/share/veldra/packages"),
+                PathBuf::from("/var/cache/vld/packages"),
+            ];
+
+            let candidates = vec![
+                format!("{pkg_arg}.vldpkg"),
+                format!("profile-{pkg_arg}.vldpkg"),
+                format!("{pkg_arg}-0.1.0-x86_64.vldpkg"),
+                format!("profile-{pkg_arg}-0.1.0-x86_64.vldpkg"),
+            ];
+
+            'search: for dir in &search_dirs {
+                if !dir.exists() { continue; }
+                for cand in &candidates {
+                    let test_p = dir.join(cand);
+                    if test_p.exists() {
+                        resolved_path = Some(test_p);
+                        break 'search;
+                    }
+                }
+            }
+        }
+
+        if let Some(target_path) = resolved_path {
+            let parsed = package::parse_package(&target_path)?;
             install::install(&db, &parsed, root, dry_run)?;
         } else {
-            // Remote/repo install: not yet implemented
-            eprintln!("vld: repository-based install is not yet implemented.");
-            eprintln!("     To install from a local file: vld install ./package.vldpkg");
+            eprintln!("vld: package \"{pkg_arg}\" not found in local repositories.");
+            eprintln!("     Search path: /usr/share/veldra/packages/");
             return Err(error::VldError::PackageNotFound(pkg_arg.clone()));
         }
     }
