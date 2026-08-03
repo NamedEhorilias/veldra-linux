@@ -238,7 +238,7 @@ LABEL veldra
     MENU LABEL ^Veldra Linux (Live)
     MENU DEFAULT
     KERNEL /boot/vmlinuz
-    APPEND initrd=/boot/initramfs.img root=LABEL=VELDRA_LIVE console=tty1 console=ttyS0
+    APPEND initrd=/boot/initramfs.img root=LABEL=VELDRA_LIVE console=tty1 console=ttyS0 quiet loglevel=3
 
 LABEL veldra-verbose
     MENU LABEL Veldra Linux (^Verbose)
@@ -275,7 +275,7 @@ set menu_color_normal=light-cyan/black
 set menu_color_highlight=white/dark-gray
 
 menuentry "Veldra Linux 0.1.0 (Live)" --class veldra --class linux {
-    linux /boot/vmlinuz root=LABEL=VELDRA_LIVE console=tty1 console=ttyS0
+    linux /boot/vmlinuz root=LABEL=VELDRA_LIVE console=tty1 console=ttyS0 quiet loglevel=3
     initrd /boot/initramfs.img
 }
 
