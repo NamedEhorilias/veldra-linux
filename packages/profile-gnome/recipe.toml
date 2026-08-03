@@ -1,0 +1,21 @@
+[package]
+name = "profile-gnome"
+version = "0.1.0"
+epoch = 0
+description = "Veldra Linux GNOME Desktop Profile (Mutter Wayland + GNOME Shell via elogind)"
+license = "MIT"
+architecture = "x86_64"
+maintainer = "Veldra Team <team@veldra.org>"
+
+[dependencies]
+runtime = [
+    "gnome-shell",
+    "mutter",
+    "gnome-terminal",
+    "nautilus",
+    "elogind",
+    "veldra-graphical-runtime"
+]
+
+[provides]
+virtual = ["desktop-profile"]

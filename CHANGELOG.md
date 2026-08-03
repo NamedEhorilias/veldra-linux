@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added — Phase 6: Desktop Profiles (2026-08-03)
+- `packages/profile-hyprland` — Hyprland Wayland compositor desktop profile
+- `packages/profile-kde` — KDE Plasma Wayland desktop profile (non-systemd / OpenRC)
+- `packages/profile-gnome` — GNOME Shell Wayland desktop profile (elogind support)
+- `veldra-desktop` — Desktop profile switcher utility (`list`, `set`, `start`, `info`)
+
+### Added — Phase 7: Repository Infrastructure (2026-08-03)
+- `/etc/vld/repos.conf` — Multi-repository mirror index configuration (Core & Community repos)
+- `vld source build` — Integrated package compiler for `.vldpkg` archives
+
+### Added — Phase 8: Documentation & Developer Guides (2026-08-03)
+- `docs/DEVELOPER_GUIDE.md` — Comprehensive developer & contributor manual
+- End-to-end testing suite for vapp and vld (73 passing tests)
+
 ### Added — Phase 4: Live ISO (2026-08-03)
 - `iso/build-iso.sh` — reproducible Live ISO build script:
   - Generates hybrid BIOS/UEFI bootable ISO (`veldra-0.1.0-live-amd64.iso`, ~816MB)

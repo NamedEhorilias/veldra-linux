@@ -1,0 +1,11 @@
+#!/bin/sh
+# Veldra Linux — Hyprland Session Launcher (non-systemd)
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=Hyprland
+export ELECTRON_OZONE_PLATFORM_HINT=auto
+
+if [ -z "$XDG_RUNTIME_DIR" ]; then
+    export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+fi
+
+exec dbus-run-session Hyprland "$@"

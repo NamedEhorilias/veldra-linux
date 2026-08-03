@@ -1,0 +1,23 @@
+[package]
+name = "profile-hyprland"
+version = "0.1.0"
+epoch = 0
+description = "Veldra Linux Hyprland Desktop Profile (wlroots Wayland compositor without systemd)"
+license = "MIT"
+architecture = "x86_64"
+maintainer = "Veldra Team <team@veldra.org>"
+
+[dependencies]
+runtime = [
+    "hyprland",
+    "waybar",
+    "rofi-wayland",
+    "kitty",
+    "grim",
+    "slurp",
+    "mako",
+    "veldra-graphical-runtime"
+]
+
+[provides]
+virtual = ["desktop-profile"]

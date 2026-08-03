@@ -1,0 +1,21 @@
+[package]
+name = "profile-kde"
+version = "0.1.0"
+epoch = 0
+description = "Veldra Linux KDE Plasma Desktop Profile (KWin Wayland + Plasma ohne systemd)"
+license = "MIT"
+architecture = "x86_64"
+maintainer = "Veldra Team <team@veldra.org>"
+
+[dependencies]
+runtime = [
+    "plasma-desktop",
+    "kwin",
+    "konsole",
+    "dolphin",
+    "elogind",
+    "veldra-graphical-runtime"
+]
+
+[provides]
+virtual = ["desktop-profile"]
