@@ -1,0 +1,13 @@
+[package]
+name = "profile-cosmic"
+version = "0.1.0"
+epoch = 0
+description = "Veldra Linux COSMIC Desktop Profile (System76 Rust-based Wayland DE)"
+license = "MIT"
+architecture = "x86_64"
+maintainer = "Veldra Team <team@veldra.org>"
+
+[dependencies]
+runtime = ["cosmic-session", "cosmic-comp", "cosmic-term", "veldra-graphical-runtime"]
+[provides]
+virtual = ["desktop-profile"]

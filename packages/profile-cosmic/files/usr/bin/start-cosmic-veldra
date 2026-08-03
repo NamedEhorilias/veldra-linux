@@ -1,0 +1,4 @@
+#!/bin/sh
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=COSMIC
+exec dbus-run-session cosmic-session "$@"

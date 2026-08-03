@@ -1,0 +1,13 @@
+[package]
+name = "profile-sway"
+version = "0.1.0"
+epoch = 0
+description = "Veldra Linux Sway Desktop Profile (i3-compatible Wayland compositor)"
+license = "MIT"
+architecture = "x86_64"
+maintainer = "Veldra Team <team@veldra.org>"
+
+[dependencies]
+runtime = ["sway", "waybar", "foot", "mako", "veldra-graphical-runtime"]
+[provides]
+virtual = ["desktop-profile"]

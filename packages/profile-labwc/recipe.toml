@@ -1,0 +1,13 @@
+[package]
+name = "profile-labwc"
+version = "0.1.0"
+epoch = 0
+description = "Veldra Linux labwc Desktop Profile (Openbox-like Wayland window manager)"
+license = "GPL-2.0"
+architecture = "x86_64"
+maintainer = "Veldra Team <team@veldra.org>"
+
+[dependencies]
+runtime = ["labwc", "waybar", "sfwbar", "veldra-graphical-runtime"]
+[provides]
+virtual = ["desktop-profile"]

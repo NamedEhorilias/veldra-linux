@@ -1,0 +1,13 @@
+[package]
+name = "profile-xfce"
+version = "0.1.0"
+epoch = 0
+description = "Veldra Linux XFCE 4 Desktop Profile (Lightweight Desktop)"
+license = "GPL-2.0"
+architecture = "x86_64"
+maintainer = "Veldra Team <team@veldra.org>"
+
+[dependencies]
+runtime = ["xfce4-session", "xfwm4", "xfce4-terminal", "veldra-graphical-runtime"]
+[provides]
+virtual = ["desktop-profile"]

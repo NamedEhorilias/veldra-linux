@@ -1,0 +1,13 @@
+[package]
+name = "profile-river"
+version = "0.1.0"
+epoch = 0
+description = "Veldra Linux River Desktop Profile (Dynamic tiling Wayland compositor)"
+license = "GPL-3.0"
+architecture = "x86_64"
+maintainer = "Veldra Team <team@veldra.org>"
+
+[dependencies]
+runtime = ["river", "foot", "veldra-graphical-runtime"]
+[provides]
+virtual = ["desktop-profile"]

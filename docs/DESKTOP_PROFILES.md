@@ -1,8 +1,7 @@
 # Veldra Linux — Desktop Profiles
 
-> **Status**: [PLANNED] — Desktop profile tooling (`veldra-desktop`) is not yet
-> implemented. This document describes the intended architecture and available profiles.
-> Implementation begins in Phase 6.
+> **Status**: [IMPLEMENTED] — Desktop profile tooling (`veldra-desktop`) and 8 desktop profiles
+> (Hyprland, KDE, GNOME, Sway, COSMIC, XFCE, River, labwc) are fully implemented.
 
 ## Overview
 
