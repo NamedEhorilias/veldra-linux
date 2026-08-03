@@ -111,11 +111,10 @@ else
 fi
 
 # Create busybox symlinks
-for applet in sh mount umount switch_root sleep cat ls mkdir ln seq awk grep find; do
+for applet in sh mount umount switch_root sleep cat ls mkdir ln seq awk grep find insmod modprobe rm rmdir mknod losetup; do
     ln -sf /bin/busybox "${INITRAMFS_DIR}/bin/${applet}" 2>/dev/null || true
+    ln -sf /bin/busybox "${INITRAMFS_DIR}/sbin/${applet}" 2>/dev/null || true
 done
-# Also in /sbin for switch_root
-ln -sf /bin/busybox "${INITRAMFS_DIR}/sbin/switch_root" 2>/dev/null || true
 ln -sf /bin/busybox "${INITRAMFS_DIR}/sbin/mount" 2>/dev/null || true
 
 ok "  Busybox installed in initramfs"
@@ -129,27 +128,31 @@ MODS_DEST="${INITRAMFS_DIR}/lib/modules/${KERNEL_VERSION}/kernel"
 mkdir -p "$MODS_DEST"
 
 info "  Copying essential kernel modules..."
-# Copy squashfs, overlay, loop, iso9660, virtio, sr_mod modules
-for mod_path in \
-    fs/squashfs \
-    fs/overlayfs \
-    drivers/block/loop.ko* \
-    fs/isofs \
-    drivers/cdrom \
-    drivers/scsi/sr_mod.ko* \
-    drivers/ata \
-    drivers/virtio \
-    drivers/block/virtio_blk.ko* \
-    drivers/scsi/virtio_scsi.ko* \
-    drivers/net/virtio_net.ko* \
-    drivers/pci \
+# Copy squashfs, overlay, loop, iso9660, virtio, sr_mod modules from host kernel
+for mod_pattern in \
+    kernel/fs/squashfs \
+    kernel/fs/overlayfs \
+    kernel/fs/isofs \
+    kernel/drivers/block/loop.ko* \
+    kernel/drivers/cdrom \
+    kernel/drivers/scsi/sr_mod.ko* \
+    kernel/drivers/scsi/sd_mod.ko* \
+    kernel/drivers/scsi/scsi_mod.ko* \
+    kernel/drivers/ata \
+    kernel/drivers/virtio \
+    kernel/drivers/block/virtio_blk.ko* \
+    kernel/drivers/scsi/virtio_scsi.ko* \
+    kernel/drivers/net/virtio_net.ko* \
+    kernel/drivers/pci \
     ; do
-    src="${HOST_MODULES}/kernel/${mod_path}"
-    if [ -e "$src" ]; then
-        dest_dir="${MODS_DEST}/$(dirname "$mod_path")"
-        mkdir -p "$dest_dir"
-        cp -a "$src" "$dest_dir/" 2>/dev/null || true
-    fi
+    for f in ${HOST_MODULES}/${mod_pattern}; do
+        if [ -e "$f" ]; then
+            rel="${f#${HOST_MODULES}/}"
+            dest="${INITRAMFS_DIR}/lib/modules/${KERNEL_VERSION}/${rel}"
+            mkdir -p "$(dirname "$dest")"
+            cp -a "$f" "$dest"
+        fi
+    done
 done
 
 # Copy modules.dep and related index files
@@ -165,14 +168,14 @@ info "  Decompressing kernel modules for initramfs..."
 find "${INITRAMFS_DIR}/lib/modules" -name "*.ko.xz" -exec unxz {} + 2>/dev/null || true
 find "${INITRAMFS_DIR}/lib/modules" -name "*.ko.zst" -exec zstd -d --rm {} + 2>/dev/null || true
 
-ok "  Kernel modules decompressed and ready"
+info "  Regenerating modules.dep for initramfs..."
+depmod -b "${INITRAMFS_DIR}" "${KERNEL_VERSION}"
 
-# Copy modprobe and kmod (if available)
-if [ -f "${ROOTFS}/sbin/modprobe" ]; then
-    sudo cp "${ROOTFS}/sbin/modprobe" "${INITRAMFS_DIR}/sbin/"
-elif command -v modprobe >/dev/null 2>&1; then
-    cp "$(command -v modprobe)" "${INITRAMFS_DIR}/sbin/"
-fi
+ok "  Kernel modules decompressed and indexed"
+
+# Ensure modprobe is linked to busybox in initramfs
+ln -sf /bin/busybox "${INITRAMFS_DIR}/sbin/modprobe" 2>/dev/null || true
+ln -sf /bin/busybox "${INITRAMFS_DIR}/bin/modprobe" 2>/dev/null || true
 
 # Build the initramfs cpio archive
 info "  Compressing initramfs..."

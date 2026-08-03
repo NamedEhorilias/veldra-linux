@@ -14,6 +14,12 @@ mkdir -p /dev/pts /dev/shm
 mount -t devpts   devpts   /dev/pts
 mount -t tmpfs    tmpfs    /dev/shm
 
+# Create loop device nodes for squashfs mounting
+[ -c /dev/loop-control ] || mknod /dev/loop-control c 10 237 2>/dev/null || true
+for i in 0 1 2 3 4 5 6 7; do
+    [ -b "/dev/loop$i" ] || mknod "/dev/loop$i" b 7 "$i" 2>/dev/null || true
+done
+
 # Parse kernel command line
 LIVE_MEDIA=""
 ROOT_LABEL="VELDRA_LIVE"
@@ -39,10 +45,16 @@ echo ""
 
 # ---- Load essential kernel modules ----
 echo "[init] Loading kernel modules..."
-for modfile in /lib/modules/*/*.ko /lib/modules/*/*/*.ko /lib/modules/*/*/*/*.ko /lib/modules/*/*/*/*/*.ko; do
-    if [ -f "$modfile" ]; then
+modprobe loop 2>&1 || true
+modprobe squashfs 2>&1 || true
+modprobe overlay 2>&1 || true
+modprobe isofs 2>&1 || true
+modprobe sr_mod 2>&1 || true
+
+for pass in 1 2 3; do
+    for modfile in $(find /lib/modules -name "*.ko"); do
         insmod "$modfile" 2>/dev/null || true
-    fi
+    done
 done
 echo "[init] Kernel modules loaded"
 
@@ -55,27 +67,22 @@ mkdir -p /mnt/media /mnt/root /mnt/overlay /mnt/work /mnt/newroot
 # Try to find the live media by label
 MEDIA_FOUND=0
 
+try_mount() {
+    target_dev="$1"
+    [ -e "$target_dev" ] || return 1
+    mount -t iso9660 -o ro "$target_dev" /mnt/media 2>/dev/null && return 0
+    mount -o ro "$target_dev" /mnt/media 2>/dev/null && return 0
+    return 1
+}
+
 # Wait up to 10 seconds for the device to appear
-for i in $(seq 1 20); do
-    # Try by label
-    if [ -b "/dev/disk/by-label/${ROOT_LABEL}" ]; then
-        mount -t iso9660 -o ro "/dev/disk/by-label/${ROOT_LABEL}" /mnt/media 2>/dev/null && MEDIA_FOUND=1 && break
-    fi
-
-    # Try common CD-ROM devices
-    for dev in /dev/sr0 /dev/sr1 /dev/cdrom /dev/loop0; do
-        if [ -b "$dev" ]; then
-            mount -t iso9660 -o ro "$dev" /mnt/media 2>/dev/null && MEDIA_FOUND=1 && break 2
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+    for dev in "/dev/disk/by-label/${ROOT_LABEL}" /dev/sr0 /dev/sr1 /dev/cdrom /dev/vda /dev/vdb /dev/sda /dev/sda1 /dev/sdb /dev/loop0; do
+        if try_mount "$dev"; then
+            MEDIA_FOUND=1
+            break 2
         fi
     done
-
-    # Try virtio block devices (QEMU)
-    for dev in /dev/vda /dev/vdb /dev/sda /dev/sdb; do
-        if [ -b "$dev" ]; then
-            mount -o ro "$dev" /mnt/media 2>/dev/null && MEDIA_FOUND=1 && break 2
-        fi
-    done
-
     sleep 0.5
 done
 
@@ -105,7 +112,12 @@ if [ ! -f /mnt/media/live/veldra.sfs ]; then
     done
 fi
 
-mount -t squashfs -o ro /mnt/media/live/veldra.sfs /mnt/root
+LOOP_DEV=$(losetup -f 2>/dev/null || echo "/dev/loop0")
+losetup "$LOOP_DEV" /mnt/media/live/veldra.sfs 2>/dev/null || true
+
+if ! mount -t squashfs -o ro "$LOOP_DEV" /mnt/root 2>/dev/null; then
+    mount -t squashfs -o ro /mnt/media/live/veldra.sfs /mnt/root
+fi
 echo "[init] Squashfs root mounted"
 
 # ---- Setup overlayfs for writable layer ----
@@ -133,8 +145,25 @@ mount --move /mnt/media /mnt/newroot/mnt/cdrom 2>/dev/null || true
 
 echo "[init] Switching root to OpenRC..."
 
+# Find available init binary in target rootfs
+INIT_BIN=""
+for cand in /usr/bin/openrc-init /usr/bin/init /sbin/init /bin/init /bin/sh; do
+    if [ -x "/mnt/newroot${cand}" ]; then
+        INIT_BIN="$cand"
+        break
+    fi
+done
+
+if [ -z "$INIT_BIN" ]; then
+    echo "[init] ERROR: No valid init binary found in rootfs!"
+    ls -la /mnt/newroot/bin /mnt/newroot/sbin /mnt/newroot/usr/bin 2>/dev/null
+    while true; do /bin/sh; sleep 1; done
+fi
+
+echo "[init] Executing switch_root to ${INIT_BIN}..."
+
 # ---- Switch root ----
-exec switch_root /mnt/newroot /sbin/init || {
+exec switch_root /mnt/newroot "$INIT_BIN" || {
     echo "[init] ERROR: switch_root failed!"
     while true; do
         /bin/sh
