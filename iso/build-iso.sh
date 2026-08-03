@@ -57,7 +57,7 @@ info "Rootfs: ${ROOTFS}"
 # ---- Clean previous build ----
 if [ "${1:-}" != "--no-clean" ]; then
     info "Cleaning previous build..."
-    rm -rf "$ISO_WORK"
+    sudo rm -rf "$ISO_WORK"
 fi
 mkdir -p "$ISO_WORK"/{live,boot/grub,isolinux,EFI/BOOT}
 
@@ -326,12 +326,8 @@ dd if=/dev/zero of="$EFI_IMG" bs=1M count=4 2>/dev/null
 mkfs.fat -F 12 "$EFI_IMG" >/dev/null
 mmd -i "$EFI_IMG" ::EFI
 mmd -i "$EFI_IMG" ::EFI/BOOT
-mcopy -i "$EFI_IMG" "${ISO_WORK}/EFI/BOOT/BOOTX64.EFI" ::EFI/BOOT/BOOTX64.EFI
-
-# Also copy GRUB config into EFI image
-mmd -i "$EFI_IMG" ::boot 2>/dev/null || true
-mmd -i "$EFI_IMG" ::boot/grub 2>/dev/null || true
-mcopy -i "$EFI_IMG" "${ISO_WORK}/boot/grub/grub.cfg" ::boot/grub/grub.cfg 2>/dev/null || true
+mcopy -o -i "$EFI_IMG" "${ISO_WORK}/EFI/BOOT/BOOTX64.EFI" ::EFI/BOOT/BOOTX64.EFI
+mcopy -o -i "$EFI_IMG" "${ISO_WORK}/boot/grub/grub.cfg" ::boot/grub/grub.cfg 2>/dev/null || true
 
 ok "EFI system partition created (4MB)"
 
