@@ -1,0 +1,6 @@
+#!/bin/sh
+# Veldra Linux — Graphical runtime environment test helper
+echo "Veldra Graphical Runtime Environment Test"
+echo "=========================================="
+echo ""
+vapp doctor

@@ -1,0 +1,28 @@
+[package]
+name = "veldra-graphical-runtime"
+version = "0.1.0"
+epoch = 0
+description = "Veldra Linux base graphical runtime stack (Wayland, Cage, Mesa, seatd, PipeWire)"
+license = "MIT"
+architecture = "x86_64"
+maintainer = "Veldra Team <team@veldra.org>"
+
+[dependencies]
+runtime = [
+    "mesa",
+    "wayland",
+    "seatd",
+    "cage",
+    "pipewire",
+    "wireplumber",
+    "xdg-desktop-portal",
+    "xdg-desktop-portal-gtk"
+]
+optional = [
+    "gamescope",
+    "xorg-server",
+    "xwayland"
+]
+
+[provides]
+virtual = ["graphical-runtime"]

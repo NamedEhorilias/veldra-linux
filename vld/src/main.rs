@@ -373,9 +373,38 @@ fn cmd_repo(subcmd: cli::RepoSubcommand) -> Result<(), error::VldError> {
 fn cmd_source(subcmd: cli::SourceSubcommand) -> Result<(), error::VldError> {
     match subcmd {
         cli::SourceSubcommand::Build { recipe } => {
-            println!("vld: source build is not yet implemented.");
-            println!("     Recipe: {recipe}");
-            println!("     This will be implemented as vld-build in Phase 2+.");
+            let recipe_dir = PathBuf::from(&recipe);
+            let recipe_file = recipe_dir.join("recipe.toml");
+            if !recipe_file.exists() {
+                return Err(error::VldError::InvalidPackage(format!(
+                    "recipe.toml not found in {}",
+                    recipe_dir.display()
+                )));
+            }
+
+            let content = std::fs::read_to_string(&recipe_file)?;
+            let manifest: package::Manifest = toml::from_str(&content)?;
+
+            let files_dir = recipe_dir.join("files");
+            if !files_dir.exists() {
+                return Err(error::VldError::InvalidPackage(format!(
+                    "files directory not found in {}",
+                    recipe_dir.display()
+                )));
+            }
+
+            let out_filename = format!(
+                "{}-{}-{}.vldpkg",
+                manifest.package.name, manifest.package.version, manifest.package.architecture
+            );
+            let out_path = recipe_dir.join(&out_filename);
+
+            package::create_package(&manifest, &files_dir, None, &out_path)?;
+
+            println!(
+                "vld: successfully built package {}",
+                out_path.display()
+            );
         }
     }
     Ok(())
