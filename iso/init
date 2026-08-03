@@ -39,8 +39,10 @@ echo ""
 
 # ---- Load essential kernel modules ----
 echo "[init] Loading kernel modules..."
-find /lib/modules -name "*.ko" | while read -r modfile; do
-    insmod "$modfile" 2>/dev/null || true
+for modfile in /lib/modules/*/*.ko /lib/modules/*/*/*.ko /lib/modules/*/*/*/*.ko /lib/modules/*/*/*/*/*.ko; do
+    if [ -f "$modfile" ]; then
+        insmod "$modfile" 2>/dev/null || true
+    fi
 done
 echo "[init] Kernel modules loaded"
 

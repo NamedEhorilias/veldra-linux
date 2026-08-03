@@ -111,7 +111,7 @@ else
 fi
 
 # Create busybox symlinks
-for applet in sh mount umount switch_root sleep cat ls mkdir ln seq awk grep mount; do
+for applet in sh mount umount switch_root sleep cat ls mkdir ln seq awk grep find; do
     ln -sf /bin/busybox "${INITRAMFS_DIR}/bin/${applet}" 2>/dev/null || true
 done
 # Also in /sbin for switch_root
