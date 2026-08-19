@@ -1,0 +1,21 @@
+#!/bin/bash
+# Checks for updates and sends desktop notification if found
+
+# Sleep briefly on boot to wait for network
+sleep 30
+
+if ! ping -c 1 -W 2 8.8.8.8 >/dev/null 2>&1; then
+    exit 0
+fi
+
+# Check pacman updates count
+UPDATES=$(checkupdates 2>/dev/null | wc -l || true)
+
+if [ "$UPDATES" -gt 0 ]; then
+    notify-send \
+        --app-name="Veldra Update" \
+        --icon=system-software-update \
+        --urgency=normal \
+        "Доступны обновления Veldra Linux" \
+        "Найдено обновлений пакетов: $UPDATES. Запустите в терминале: sudo veldra-update"
+fi

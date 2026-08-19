@@ -1,0 +1,59 @@
+#!/bin/bash
+set -e
+
+BOLD="\033[1m"
+GREEN="\033[0;32m"
+CYAN="\033[0;36m"
+YELLOW="\033[1;33m"
+RED="\033[0;31m"
+NC="\033[0m"
+
+echo -e "${BOLD}${CYAN}=== Veldra Linux System Updater ===${NC}\n"
+
+if [ "$EUID" -ne 0 ]; then
+    echo -e "${RED}Ошибка: Запустите обновление с правами root:${NC} sudo veldra-update"
+    exit 1
+fi
+
+# Check network connectivity
+if ! ping -c 1 -W 2 8.8.8.8 >/dev/null 2>&1; then
+    echo -e "${RED}Ошибка: Нет подключения к интернету.${NC}"
+    exit 1
+fi
+
+echo -e "${BOLD}[1/3] Обновление системных пакетов и ядра...${NC}"
+pacman -Syu --noconfirm
+
+echo -e "\n${BOLD}[2/3] Синхронизация утилит и конфигураций Veldra...${NC}"
+TEMP_DIR=$(mktemp -d)
+trap "rm -rf $TEMP_DIR" EXIT
+
+REPO_URL="https://github.com/NamedEhorilias/veldra-linux.git"
+if git clone --depth 1 "$REPO_URL" "$TEMP_DIR/repo" 2>/dev/null; then
+    # Update fastfetch logo
+    if [ -f "$TEMP_DIR/repo/fastfetch/logo.txt" ]; then
+        mkdir -p /etc/fastfetch
+        cp "$TEMP_DIR/repo/fastfetch/logo.txt" /etc/fastfetch/logo.txt
+    fi
+
+    # Update installer utility
+    if [ -f "$TEMP_DIR/repo/bootstrap/rootfs/usr/bin/veldra-install" ]; then
+        cp "$TEMP_DIR/repo/bootstrap/rootfs/usr/bin/veldra-install" /usr/bin/veldra-install
+        chmod +x /usr/bin/veldra-install
+    fi
+
+    # Update version
+    if [ -f "$TEMP_DIR/repo/version" ]; then
+        cp "$TEMP_DIR/repo/version" /etc/veldra-version
+    fi
+    echo -e "${GREEN}[OK] Компоненты Veldra успешно синхронизированы.${NC}"
+else
+    echo -e "${YELLOW}[!] Не удалось клонировать репозиторий, пропуск синхронизации скриптов.${NC}"
+fi
+
+echo -e "\n${BOLD}[3/3] Проверка целостности загрузчика и initramfs...${NC}"
+if command -v mkinitcpio >/dev/null 2>&1; then
+    mkinitcpio -P 2>/dev/null || true
+fi
+
+echo -e "\n${BOLD}${GREEN}=== Обновление системы завершено успешно! ===${NC}"
