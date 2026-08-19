@@ -11,20 +11,20 @@ NC="\033[0m"
 echo -e "${BOLD}${CYAN}=== Veldra Linux System Updater ===${NC}\n"
 
 if [ "$EUID" -ne 0 ]; then
-    echo -e "${RED}Ошибка: Запустите обновление с правами root:${NC} sudo veldra-update"
+    echo -e "${RED}Error: Run updater with root privileges:${NC} sudo veldra-update"
     exit 1
 fi
 
 # Check network connectivity
 if ! ping -c 1 -W 2 8.8.8.8 >/dev/null 2>&1; then
-    echo -e "${RED}Ошибка: Нет подключения к интернету.${NC}"
+    echo -e "${RED}Error: No internet connection detected.${NC}"
     exit 1
 fi
 
-echo -e "${BOLD}[1/3] Обновление системных пакетов и ядра...${NC}"
+echo -e "${BOLD}[1/3] Updating system packages and kernel...${NC}"
 pacman -Syu --noconfirm
 
-echo -e "\n${BOLD}[2/3] Синхронизация утилит и конфигураций Veldra...${NC}"
+echo -e "\n${BOLD}[2/3] Synchronizing Veldra utilities and configurations...${NC}"
 TEMP_DIR=$(mktemp -d)
 trap "rm -rf $TEMP_DIR" EXIT
 
@@ -46,14 +46,14 @@ if git clone --depth 1 "$REPO_URL" "$TEMP_DIR/repo" 2>/dev/null; then
     if [ -f "$TEMP_DIR/repo/version" ]; then
         cp "$TEMP_DIR/repo/version" /etc/veldra-version
     fi
-    echo -e "${GREEN}[OK] Компоненты Veldra успешно синхронизированы.${NC}"
+    echo -e "${GREEN}[OK] Veldra components synchronized successfully.${NC}"
 else
-    echo -e "${YELLOW}[!] Не удалось клонировать репозиторий, пропуск синхронизации скриптов.${NC}"
+    echo -e "${YELLOW}[!] Failed to reach repository, skipping script synchronization.${NC}"
 fi
 
-echo -e "\n${BOLD}[3/3] Проверка целостности загрузчика и initramfs...${NC}"
+echo -e "\n${BOLD}[3/3] Verifying bootloader and initramfs integrity...${NC}"
 if command -v mkinitcpio >/dev/null 2>&1; then
     mkinitcpio -P 2>/dev/null || true
 fi
 
-echo -e "\n${BOLD}${GREEN}=== Обновление системы завершено успешно! ===${NC}"
+echo -e "\n${BOLD}${GREEN}=== System update completed successfully! ===${NC}"
