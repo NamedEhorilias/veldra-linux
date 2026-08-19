@@ -16,6 +16,6 @@ if [ "$UPDATES" -gt 0 ]; then
         --app-name="Veldra Update" \
         --icon=system-software-update \
         --urgency=normal \
-        "Доступны обновления Veldra Linux" \
-        "Найдено обновлений пакетов: $UPDATES. Запустите в терминале: sudo veldra-update"
+        "Veldra Linux Updates Available" \
+        "Found $UPDATES update(s). Run \"sudo veldra-update\" in terminal to apply."
 fi
