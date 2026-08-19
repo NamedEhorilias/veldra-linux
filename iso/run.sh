@@ -7,8 +7,8 @@ ISO="${SCRIPT_DIR}/veldra-0.1.0-live-amd64.iso"
 
 if [ ! -f "$ISO" ]; then
     echo "[!] ISO image not found: $ISO"
-    echo "[!] Building ISO now..."
-    echo '1234' | sudo -S bash "${SCRIPT_DIR}/build-iso.sh"
+    echo "[!] Build it first: sudo bash iso/build-iso.sh"
+    exit 1
 fi
 
 echo "============================================="
@@ -22,7 +22,7 @@ qemu-system-x86_64 \
     -smp 2 \
     -cdrom "$ISO" \
     -boot d \
-    -vga std \
-    -display gtk,gl=on \
+    -vga virtio \
+    -display gtk \
     -device virtio-net-pci,netdev=net0 \
     -netdev user,id=net0

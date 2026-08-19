@@ -133,12 +133,22 @@ for mod_pattern in \
     kernel/fs/squashfs \
     kernel/fs/overlayfs \
     kernel/fs/isofs \
+    kernel/fs/fat \
+    kernel/fs/vfat \
+    kernel/fs/nls \
     kernel/drivers/block/loop.ko* \
     kernel/drivers/cdrom \
     kernel/drivers/scsi/sr_mod.ko* \
     kernel/drivers/scsi/sd_mod.ko* \
     kernel/drivers/scsi/scsi_mod.ko* \
+    kernel/drivers/scsi/sg.ko* \
     kernel/drivers/ata \
+    kernel/drivers/usb/host \
+    kernel/drivers/usb/storage \
+    kernel/drivers/usb/core \
+    kernel/drivers/usb/common \
+    kernel/drivers/hid \
+    kernel/drivers/nvme \
     kernel/drivers/virtio \
     kernel/drivers/block/virtio_blk.ko* \
     kernel/drivers/scsi/virtio_scsi.ko* \
@@ -191,11 +201,15 @@ sudo cp "${ROOTFS}/boot/vmlinuz-${KERNEL_VERSION}" "${ISO_WORK}/boot/vmlinuz"
 sudo chmod 644 "${ISO_WORK}/boot/vmlinuz"
 ok "Kernel copied"
 
-# ---- Step 4: Build squashfs ----
-info "Step 4: Building squashfs from rootfs..."
+info "Step 4: Building squashfs from rootfs with strict root:root permissions (-all-root)..."
 info "  This may take a few minutes..."
 
+# NOTE: We rely on mksquashfs -all-root to set root:root ownership.
+# Do NOT run chown -R on $ROOTFS — it can break the host if /dev etc are bind-mounted.
+sudo chmod 4755 "${ROOTFS}/bin/mount" "${ROOTFS}/bin/umount" "${ROOTFS}/usr/bin/sudo" 2>/dev/null || true
+
 sudo mksquashfs "$ROOTFS" "${ISO_WORK}/live/veldra.sfs" \
+    -all-root \
     -comp zstd -Xcompression-level 15 \
     -e boot/vmlinuz-* \
     -e opt/rust-bin-* \
@@ -238,12 +252,12 @@ LABEL veldra
     MENU LABEL ^Veldra Linux (Live)
     MENU DEFAULT
     KERNEL /boot/vmlinuz
-    APPEND initrd=/boot/initramfs.img root=LABEL=VELDRA_LIVE console=tty1
+    APPEND initrd=/boot/initramfs.img root=LABEL=VELDRA_LIVE quiet loglevel=3 audit=0 vt.global_cursor_default=1 console=tty1
 
 LABEL veldra-verbose
     MENU LABEL Veldra Linux (^Verbose)
     KERNEL /boot/vmlinuz
-    APPEND initrd=/boot/initramfs.img root=LABEL=VELDRA_LIVE console=tty1
+    APPEND initrd=/boot/initramfs.img root=LABEL=VELDRA_LIVE quiet loglevel=3 audit=0 vt.global_cursor_default=1 console=tty1
 LABEL memtest
     MENU LABEL ^Reboot
     COM32 reboot.c32
@@ -275,12 +289,12 @@ set menu_color_normal=light-cyan/black
 set menu_color_highlight=white/dark-gray
 
 menuentry "Veldra Linux 0.1.0 (Live)" --class veldra --class linux {
-    linux /boot/vmlinuz root=LABEL=VELDRA_LIVE console=tty1
+    linux /boot/vmlinuz root=LABEL=VELDRA_LIVE quiet loglevel=3 audit=0 vt.global_cursor_default=1 console=tty1
     initrd /boot/initramfs.img
 }
 
 menuentry "Veldra Linux (Verbose)" --class veldra --class linux {
-    linux /boot/vmlinuz root=LABEL=VELDRA_LIVE console=tty1 console=ttyS0
+    linux /boot/vmlinuz root=LABEL=VELDRA_LIVE quiet loglevel=3 audit=0 vt.global_cursor_default=1 console=tty1 console=ttyS0
     initrd /boot/initramfs.img
 }
 

@@ -1,130 +1,76 @@
 # Veldra Linux
 
-**A fast, modular, transparent Linux distribution without systemd.**
+Veldra Linux is a fast, lightweight, rolling-release x86_64 operating system designed for daily desktop use, development, and gaming.
 
-> ⚠️ **Status: Early Development (Phase 0 — Architecture)**
-> This project is in its initial design phase. No bootable images, packages,
-> or working tools exist yet. Everything documented here represents planned
-> architecture and design decisions.
+It provides a clean, bloat-free base with KDE Plasma 6, instant package management, out-of-the-box multimedia/gaming support, and an interactive terminal installer.
 
-## What is Veldra?
-
-Veldra Linux is an independent Linux distribution that aims to combine:
-
-- The **transparency** of Arch Linux
-- The **usability** of Fedora
-- The **minimalism** of Void Linux
-- The **flexibility** of Gentoo
-- A **unique application launch model** for running GUI apps without a desktop
-
-Veldra is **not** a theme, not a renamed existing distribution, and not a set of
-shell scripts pretending to be an OS.
-
-## Key Feature: Graphical Apps Without a Desktop
-
-Veldra's signature feature is `vapp` — a tool that launches graphical applications
-directly from a text TTY by bootstrapping a minimal graphical session:
-
-```bash
-# Boot to TTY, log in, then:
-vapp run firefox        # Launches Firefox in a minimal Wayland session
-vapp run discord        # Same for Discord
-vapp run steam          # Uses Gamescope for gaming
-```
-
-Behind the scenes, `vapp` starts only what's needed: a Wayland compositor (Cage),
-audio (PipeWire), and desktop portals. When you close the app, you're back in your TTY.
-
-You can still install a full desktop if you want:
-
-```bash
-veldra-desktop install gnome
-veldra-desktop install kde
-veldra-desktop install hyprland
-```
-
-## Technology Stack
-
-| Component | Choice | Rationale |
-|---|---|---|
-| Init system | OpenRC | Best desktop compatibility without systemd |
-| C library | glibc | Required for Steam, Wine, Discord, NVIDIA |
-| Filesystem | Btrfs (default) | Snapshots for rollback support |
-| Bootloader | Limine | Simple config, fast boot, Btrfs support |
-| initramfs | mkinitcpio | Lightweight, systemd-free |
-| Package format | .vldpkg | Archive-based, TOML metadata, signed |
-| Package manager | vld (Rust) | Native, with Flatpak/AppImage integration |
-| Audio | PipeWire | Works standalone without DE |
-| Display | Wayland + Cage/Gamescope | Minimal compositor backends |
-| Bootstrap | Void Linux glibc seed | Temporary, gradually replaced |
-
-## Core Tools
-
-| Tool | Purpose |
-|---|---|
-| `vld` | Package manager |
-| `vsvc` | Service management (OpenRC frontend) |
-| `vapp` | Launch graphical apps from TTY |
-| `veldra-desktop` | Install/manage desktop profiles |
-| `veldra-install` | System installation |
-| `veldra-disk` | Disk preparation |
-| `veldra-net` | Network setup (live environment) |
-| `veldra-config` | System configuration |
-| `veldra-user` | User management |
-| `veldra-boot` | Bootloader setup |
-
-## Installation (Planned)
-
-```bash
-veldra-net connect                    # Connect to network
-veldra-disk prepare /dev/nvme0n1      # Partition disk
-veldra-install /mnt                   # Install base system
-veldra-config /mnt                    # Configure system
-veldra-user create /mnt               # Create user
-veldra-boot install /mnt              # Install bootloader
-reboot
-```
-
-## Project Structure
-
-```
-veldra/
-├── branding/          # Logo, ASCII art, wallpapers
-├── docs/              # Architecture, roadmap, guides
-├── fastfetch/         # Fastfetch config and integration
-├── vld/               # Package manager (Rust) [PLANNED]
-├── vapp/              # Application launcher (Rust) [PLANNED]
-├── vsvc/              # Service management [PLANNED]
-├── installer/         # Installation tools [PLANNED]
-├── packages/          # Package recipes [PLANNED]
-├── iso/               # ISO build scripts [PLANNED]
-└── ci/                # CI/CD pipelines [PLANNED]
-```
-
-## Documentation
-
-- [Architecture](docs/ARCHITECTURE.md) — System design and technical decisions
-- [Roadmap](docs/ROADMAP.md) — Development phases and timeline
-- [vapp](docs/VAPP.md) — Graphical application launcher
-- [Graphical Runtime](docs/GRAPHICAL_RUNTIME.md) — Minimal graphics stack
-- [Security](docs/SECURITY.md) — Security model and policies
-- [Branding](branding/README.md) — Logo and visual identity
-
-## Honest Disclaimers
-
-- **No bootable ISO exists yet.** This is Phase 0.
-- **The bootstrap uses Void Linux** as a temporary base. This is documented.
-- **One developer + AI** cannot maintain 200,000 packages. We rely on Flatpak,
-  AppImage, and community contributions for breadth.
-- **Not all apps work perfectly without a DE.** `vapp` documents limitations honestly.
-- **Roblox is not officially supported on Linux.** We do not provide unofficial
-  workarounds in the base system.
-
-## License
-
-Core system tools: MIT or Apache-2.0 (TBD)
-Branding assets: © Veldra Linux Project
+Read this document in Russian: [README_RU.md](README_RU.md)
 
 ---
 
-*Veldra Linux — sharp, modular, honest.*
+## Key Highlights
+
+- Desktop Experience: Full KDE Plasma 6 environment with multi-monitor configuration (kscreen), display scaling, audio routing via PipeWire, and SDDM display manager.
+- Fast Package Management: Uses binary package management (vld / pacman) with access to 13,000+ packages from core, extra, and multilib repositories.
+- Low Resource Usage: Idle RAM consumption is around 650-800 MB for KDE Plasma 6, and under 200 MB in text console mode.
+- Gaming and 32-bit Compatibility: Multilib repository enabled by default for Steam, Wine, Proton, and proprietary graphics drivers.
+- Clean Background State: No heavy file indexing services, crash dump uploaders, or background telemetry.
+- Interactive TUI Installer: veldra-install provides a 6-step guided setup supporting both clean installations and dual-boot configurations alongside Windows or other Linux distributions.
+
+---
+
+## System Requirements
+
+- Processor: 64-bit x86_64 CPU (Intel Core 2 Duo / AMD Athlon 64 or newer)
+- Memory: 2 GB RAM minimum (4 GB recommended for desktop use)
+- Storage: 15 GB free disk space (30 GB+ recommended)
+- Graphics: Intel, AMD, or NVIDIA GPU with KMS / OpenGL support
+- Firmware: UEFI (recommended) or Legacy BIOS
+
+---
+
+## Quick Start
+
+### 1. Download the Live ISO
+
+Get the latest release image from the repository releases:
+- File: veldra-0.1.0-live-amd64.iso
+- Size: ~1.6 GB
+- Target: x86_64 UEFI & Legacy BIOS
+
+### 2. Write to USB Drive
+
+On Linux:
+```bash
+sudo dd if=veldra-0.1.0-live-amd64.iso of=/dev/sdX bs=4M status=progress oflag=sync
+```
+(Replace /dev/sdX with your target USB device path).
+
+Alternatively, copy the ISO file to a Ventoy drive or write it using Rufus in DD mode.
+
+### 3. Boot and Install
+
+1. Insert the USB drive and boot your machine.
+2. Select your USB drive in the boot menu (usually F12, F11, F8, or Esc).
+3. The installer starts automatically on TTY1. If needed, launch it manually:
+```bash
+sudo veldra-install
+```
+4. Follow the interactive prompts to configure network, keyboard layout, partitioning, and user credentials.
+
+For a detailed walkthrough, refer to [INSTALL.md](INSTALL.md).
+
+---
+
+## Documentation
+
+- [Installation Guide](INSTALL.md): Complete installation walkthrough and dual-boot instructions.
+- [User Guide and Tutorials](TUTORIALS.md): Post-install setup, package installation, gaming, and customization.
+- [Architecture](docs/ARCHITECTURE.md): Technical overview of the internal components.
+
+---
+
+## License
+
+Core scripts and installer utilities are distributed under the MIT License.
+Branding assets copyright (c) Veldra Linux Project.

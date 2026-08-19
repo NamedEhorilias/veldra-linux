@@ -10,3 +10,4 @@
 # Bootstrap rootfs (managed by bootstrap/.gitignore)
 /bootstrap/rootfs/
 /bootstrap/stage3/
+*.qcow2

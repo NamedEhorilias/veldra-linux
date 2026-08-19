@@ -50,6 +50,20 @@ modprobe squashfs 2>&1 || true
 modprobe overlay 2>&1 || true
 modprobe isofs 2>&1 || true
 modprobe sr_mod 2>&1 || true
+modprobe sd_mod 2>&1 || true
+modprobe xhci_pci 2>&1 || true
+modprobe xhci_hcd 2>&1 || true
+modprobe ehci_pci 2>&1 || true
+modprobe ehci_hcd 2>&1 || true
+modprobe usb_storage 2>&1 || true
+modprobe uas 2>&1 || true
+modprobe nvme 2>&1 || true
+modprobe vfat 2>&1 || true
+modprobe fat 2>&1 || true
+modprobe nls_cp437 2>&1 || true
+modprobe nls_iso8859_1 2>&1 || true
+modprobe hid 2>&1 || true
+modprobe usbhid 2>&1 || true
 
 for pass in 1 2 3; do
     for modfile in $(find /lib/modules -name "*.ko"); do
@@ -75,12 +89,24 @@ try_mount() {
     return 1
 }
 
-# Wait up to 10 seconds for the device to appear
-for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
-    for dev in "/dev/disk/by-label/${ROOT_LABEL}" /dev/sr0 /dev/sr1 /dev/cdrom /dev/vda /dev/vdb /dev/sda /dev/sda1 /dev/sdb /dev/loop0; do
-        if try_mount "$dev"; then
+# Wait up to 15 seconds for USB/storage devices to settle on real hardware
+for i in $(seq 1 30); do
+    # 1. Try label
+    if [ -e "/dev/disk/by-label/${ROOT_LABEL}" ]; then
+        if try_mount "/dev/disk/by-label/${ROOT_LABEL}"; then
             MEDIA_FOUND=1
-            break 2
+            break
+        fi
+    fi
+    # 2. Try all disk partitions and drives
+    for dev in $(ls /dev/disk/by-label/* /dev/sr* /dev/sd* /dev/nvme* /dev/vd* /dev/loop* 2>/dev/null); do
+        if try_mount "$dev"; then
+            if [ -f /mnt/media/live/veldra.sfs ]; then
+                MEDIA_FOUND=1
+                break 2
+            else
+                umount /mnt/media 2>/dev/null || true
+            fi
         fi
     done
     sleep 0.5
@@ -121,7 +147,7 @@ fi
 echo "[init] Squashfs root mounted"
 
 # ---- Setup overlayfs for writable layer ----
-mount -t tmpfs tmpfs /mnt/overlay
+mount -t tmpfs -o size=85% tmpfs /mnt/overlay
 mkdir -p /mnt/overlay/upper /mnt/overlay/work
 
 mount -t overlay overlay \
@@ -147,7 +173,7 @@ echo "[init] Switching root to OpenRC..."
 
 # Find available init binary in target rootfs
 INIT_BIN=""
-for cand in /usr/bin/openrc-init /usr/bin/init /sbin/init /bin/init /bin/sh; do
+for cand in /usr/lib/systemd/systemd /usr/bin/openrc-init /usr/bin/init /sbin/init /bin/init /bin/sh; do
     if [ -x "/mnt/newroot${cand}" ]; then
         INIT_BIN="$cand"
         break
