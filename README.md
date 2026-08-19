@@ -1,8 +1,8 @@
 # Veldra Linux
 
-Veldra Linux is a fast, lightweight, rolling-release x86_64 operating system designed for daily desktop use, development, and gaming.
+Veldra Linux is a fast, lightweight, rolling-release x86_64 operating system designed for daily use, development, and gaming.
 
-It provides a clean, bloat-free base with KDE Plasma 6, instant package management, out-of-the-box multimedia/gaming support, and an interactive terminal installer.
+It provides a clean, bloat-free base with choice of desktop environments, instant package management, out-of-the-box multimedia/gaming support, and an interactive terminal installer.
 
 Read this document in Russian: [README_RU.md](README_RU.md)
 
@@ -10,10 +10,10 @@ Read this document in Russian: [README_RU.md](README_RU.md)
 
 ## Key Highlights
 
-- Desktop Experience: Full KDE Plasma 6 environment with multi-monitor configuration (kscreen), display scaling, audio routing via PipeWire, and SDDM display manager.
+- Desktop Environment Choice: Support for KDE Plasma, GNOME, XFCE 4, Hyprland, or a minimal command-line system selected during installation.
 - Fast Package Management: Uses binary package management (vld / pacman) with access to 13,000+ packages from core, extra, and multilib repositories.
-- Low Resource Usage: Idle RAM consumption is around 650-800 MB for KDE Plasma 6, and under 200 MB in text console mode.
-- Gaming and 32-bit Compatibility: Multilib repository enabled by default for Steam, Wine, Proton, and proprietary graphics drivers.
+- Low Resource Usage: Minimal base system with low memory consumption (under 200 MB in text console mode).
+- Gaming and 32-bit Compatibility: Multilib repository enabled by default for Steam, Wine, Proton, and graphics drivers.
 - Clean Background State: No heavy file indexing services, crash dump uploaders, or background telemetry.
 - Interactive TUI Installer: veldra-install provides a 6-step guided setup supporting both clean installations and dual-boot configurations alongside Windows or other Linux distributions.
 
@@ -33,7 +33,7 @@ Read this document in Russian: [README_RU.md](README_RU.md)
 
 ### 1. Download the Live ISO
 
-Get the latest release image from the repository releases:
+Get the latest release image from GitHub Releases:
 - File: veldra-0.1.0-live-amd64.iso
 - Size: ~1.6 GB
 - Target: x86_64 UEFI & Legacy BIOS
@@ -56,7 +56,7 @@ Alternatively, copy the ISO file to a Ventoy drive or write it using Rufus in DD
 ```bash
 sudo veldra-install
 ```
-4. Follow the interactive prompts to configure network, keyboard layout, partitioning, and user credentials.
+4. Follow the interactive prompts to configure network, keyboard layout, desktop environment, partitioning, and user credentials.
 
 For a detailed walkthrough, refer to [INSTALL.md](INSTALL.md).
 
