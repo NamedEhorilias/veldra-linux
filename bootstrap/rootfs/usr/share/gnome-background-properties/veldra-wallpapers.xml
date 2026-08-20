@@ -1,0 +1,44 @@
+<?xml version="1.0"?>
+<!DOCTYPE wallpapers SYSTEM "gnome-wp-list.dtd">
+<wallpapers>
+  <wallpaper deleted="false">
+    <name>Veldra Dark Logo</name>
+    <filename>/usr/share/backgrounds/veldra/veldra-dark-logo.jpg</filename>
+    <filename-dark>/usr/share/backgrounds/veldra/veldra-dark-logo.jpg</filename-dark>
+    <options>zoom</options>
+    <pcolor>#121316</pcolor>
+    <scolor>#000000</scolor>
+  </wallpaper>
+  <wallpaper deleted="false">
+    <name>Veldra Light Logo</name>
+    <filename>/usr/share/backgrounds/veldra/veldra-light-logo.jpg</filename>
+    <filename-dark>/usr/share/backgrounds/veldra/veldra-light-logo.jpg</filename-dark>
+    <options>zoom</options>
+    <pcolor>#ffffff</pcolor>
+    <scolor>#e0e0e0</scolor>
+  </wallpaper>
+  <wallpaper deleted="false">
+    <name>Veldra Dark Crystal</name>
+    <filename>/usr/share/backgrounds/veldra/veldra-dark-crystal.jpg</filename>
+    <options>zoom</options>
+    <pcolor>#121316</pcolor>
+  </wallpaper>
+  <wallpaper deleted="false">
+    <name>Veldra Dark Planes</name>
+    <filename>/usr/share/backgrounds/veldra/veldra-dark-planes.jpg</filename>
+    <options>zoom</options>
+    <pcolor>#16181d</pcolor>
+  </wallpaper>
+  <wallpaper deleted="false">
+    <name>Veldra Dark Mountains</name>
+    <filename>/usr/share/backgrounds/veldra/veldra-dark-mountains.jpg</filename>
+    <options>zoom</options>
+    <pcolor>#101114</pcolor>
+  </wallpaper>
+  <wallpaper deleted="false">
+    <name>Veldra Light Geometric</name>
+    <filename>/usr/share/backgrounds/veldra/veldra-light-geometric.jpg</filename>
+    <options>zoom</options>
+    <pcolor>#f5f5f7</pcolor>
+  </wallpaper>
+</wallpapers>

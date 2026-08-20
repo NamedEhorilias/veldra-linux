@@ -42,11 +42,34 @@ if git clone --depth 1 "$REPO_URL" "$TEMP_DIR/repo" 2>/dev/null; then
         chmod +x /usr/bin/veldra-install
     fi
 
+    # Synchronize wallpapers and GNOME/XFCE configurations
+    if [ -d "$TEMP_DIR/repo/wallpapers" ]; then
+        mkdir -p /usr/share/backgrounds/veldra /usr/share/backgrounds/gnome /usr/share/backgrounds/xfce
+        cp "$TEMP_DIR/repo/wallpapers"/*.jpg /usr/share/backgrounds/veldra/ 2>/dev/null || true
+        cp "$TEMP_DIR/repo/wallpapers"/*.jpg /usr/share/backgrounds/gnome/ 2>/dev/null || true
+        cp "$TEMP_DIR/repo/wallpapers"/*.jpg /usr/share/backgrounds/xfce/ 2>/dev/null || true
+        cp "$TEMP_DIR/repo/wallpapers/veldra-dark-logo.jpg" /usr/share/backgrounds/default.jpg 2>/dev/null || true
+    fi
+
+    # Update GNOME wallpaper list XML
+    if [ -f "$TEMP_DIR/repo/bootstrap/rootfs/usr/share/gnome-background-properties/veldra-wallpapers.xml" ]; then
+        mkdir -p /usr/share/gnome-background-properties
+        cp "$TEMP_DIR/repo/bootstrap/rootfs/usr/share/gnome-background-properties/veldra-wallpapers.xml" /usr/share/gnome-background-properties/
+    fi
+
+    # Update performance sysctl and zram configs
+    if [ -f "$TEMP_DIR/repo/bootstrap/rootfs/etc/sysctl.d/99-veldra-performance.conf" ]; then
+        cp "$TEMP_DIR/repo/bootstrap/rootfs/etc/sysctl.d/99-veldra-performance.conf" /etc/sysctl.d/
+    fi
+    if [ -f "$TEMP_DIR/repo/bootstrap/rootfs/etc/systemd/zram-generator.conf" ]; then
+        cp "$TEMP_DIR/repo/bootstrap/rootfs/etc/systemd/zram-generator.conf" /etc/systemd/
+    fi
+
     # Update version
     if [ -f "$TEMP_DIR/repo/version" ]; then
         cp "$TEMP_DIR/repo/version" /etc/veldra-version
     fi
-    echo -e "${GREEN}[OK] Veldra components synchronized successfully.${NC}"
+    echo -e "${GREEN}[OK] Veldra components and wallpapers synchronized successfully.${NC}"
 else
     echo -e "${YELLOW}[!] Failed to reach repository, skipping script synchronization.${NC}"
 fi
