@@ -36,10 +36,18 @@ if git clone --depth 1 "$REPO_URL" "$TEMP_DIR/repo" 2>/dev/null; then
         cp "$TEMP_DIR/repo/fastfetch/logo.txt" /etc/fastfetch/logo.txt
     fi
 
-    # Update installer utility
-    if [ -f "$TEMP_DIR/repo/bootstrap/rootfs/usr/bin/veldra-install" ]; then
+    # Update installer utility and updater itself
+    if [ -f "$TEMP_DIR/repo/bin/veldra-install" ]; then
+        cp "$TEMP_DIR/repo/bin/veldra-install" /usr/bin/veldra-install
+        chmod +x /usr/bin/veldra-install
+    elif [ -f "$TEMP_DIR/repo/bootstrap/rootfs/usr/bin/veldra-install" ]; then
         cp "$TEMP_DIR/repo/bootstrap/rootfs/usr/bin/veldra-install" /usr/bin/veldra-install
         chmod +x /usr/bin/veldra-install
+    fi
+
+    if [ -f "$TEMP_DIR/repo/bin/veldra-update" ]; then
+        cp "$TEMP_DIR/repo/bin/veldra-update" /usr/bin/veldra-update
+        chmod +x /usr/bin/veldra-update
     fi
 
     # Synchronize wallpapers and GNOME/XFCE configurations
@@ -49,6 +57,7 @@ if git clone --depth 1 "$REPO_URL" "$TEMP_DIR/repo" 2>/dev/null; then
         cp "$TEMP_DIR/repo/wallpapers"/*.jpg /usr/share/backgrounds/gnome/ 2>/dev/null || true
         cp "$TEMP_DIR/repo/wallpapers"/*.jpg /usr/share/backgrounds/xfce/ 2>/dev/null || true
         cp "$TEMP_DIR/repo/wallpapers/veldra-dark-logo.jpg" /usr/share/backgrounds/default.jpg 2>/dev/null || true
+        chmod -R 755 /usr/share/backgrounds 2>/dev/null || true
     fi
 
     # Update GNOME wallpaper list XML
