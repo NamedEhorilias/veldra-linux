@@ -45,7 +45,8 @@
         },
         {
             "type": "packages",
-            "key": "Packages"
+            "key": "Packages",
+            "format": "{all} (vld)"
         },
         {
             "type": "shell",

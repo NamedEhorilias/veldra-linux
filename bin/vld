@@ -23,6 +23,17 @@ check_db_lock() {
     fi
 }
 
+ensure_flatpak() {
+    if ! command -v flatpak >/dev/null 2>&1; then
+        echo -e "${CYAN}[vld] Installing Flatpak support...${NC}"
+        sudo pacman -S --needed --noconfirm --overwrite="*" flatpak
+    fi
+    if ! flatpak remotes 2>/dev/null | grep -q "flathub"; then
+        echo -e "${CYAN}[vld] Adding Flathub repository...${NC}"
+        flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo 2>/dev/null || true
+    fi
+}
+
 cmd_install() {
     if [ $# -eq 0 ]; then
         echo -e "${RED}[vld] Error: No package specified.${NC}"
@@ -36,13 +47,32 @@ cmd_install() {
     local packages_flatpak=()
     
     for pkg in "$@"; do
+        # Known aliases
+        if [ "$pkg" = "sober" ]; then
+            pkg="org.vinegarhq.Sober"
+        elif [ "$pkg" = "bottles" ]; then
+            pkg="com.usebottles.bottles"
+        fi
+
+        # Check native repository first
         if pacman -Si "$pkg" >/dev/null 2>&1 || pacman -Sg "$pkg" >/dev/null 2>&1; then
             packages_pacman+=("$pkg")
-        elif command -v flatpak >/dev/null 2>&1 && flatpak search "$pkg" 2>/dev/null | grep -qi "$pkg"; then
-            packages_flatpak+=("$pkg")
         else
-            # Default fallback to native pacman
-            packages_pacman+=("$pkg")
+            ensure_flatpak
+            # Search Flatpak for exact or matched application ID
+            local app_id
+            if [[ "$pkg" == *.* ]]; then
+                app_id="$pkg"
+            else
+                app_id=$(flatpak search "$pkg" 2>/dev/null | awk -F'\t' '$3 ~ /\./ {print $3; exit}')
+            fi
+            
+            if [ -n "$app_id" ]; then
+                packages_flatpak+=("$app_id")
+            else
+                # Fallback to pacman attempt so user sees standard package manager output
+                packages_pacman+=("$pkg")
+            fi
         fi
     done
     
@@ -66,6 +96,12 @@ cmd_remove() {
     check_db_lock
     
     for pkg in "$@"; do
+        if [ "$pkg" = "sober" ]; then
+            pkg="org.vinegarhq.Sober"
+        elif [ "$pkg" = "bottles" ]; then
+            pkg="com.usebottles.bottles"
+        fi
+
         if pacman -Qi "$pkg" >/dev/null 2>&1; then
             echo -e "${BOLD}[vld]${NC} Removing native package: ${CYAN}$pkg${NC}"
             sudo pacman -Rns --noconfirm "$pkg"
