@@ -1,0 +1,32 @@
+[Plymouth Theme]
+Name=Veldra Titanium
+Description=Official Veldra Linux 0.1.8 Boot Splash
+ModuleName=two-step
+
+[two-step]
+Font=Cantarell 12
+TitleFont=Cantarell Light 30
+ImageDir=/usr/share/plymouth/themes/veldra
+DialogHorizontalAlignment=.5
+DialogVerticalAlignment=.42
+TitleHorizontalAlignment=.5
+TitleVerticalAlignment=.42
+HorizontalAlignment=.5
+VerticalAlignment=.65
+WatermarkHorizontalAlignment=.5
+WatermarkVerticalAlignment=.42
+Transition=fade
+TransitionDuration=0.3
+BackgroundStartColor=0x0a0a0d
+BackgroundEndColor=0x0a0a0d
+ProgressBarBackgroundColor=0x202028
+ProgressBarForegroundColor=0xffffff
+
+[boot-up]
+UseEndAnimation=false
+
+[shutdown]
+UseEndAnimation=false
+
+[reboot]
+UseEndAnimation=false

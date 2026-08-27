@@ -15,10 +15,12 @@ if [ "$EUID" -ne 0 ]; then
     exit 1
 fi
 
-# Check network connectivity
-if ! ping -c 1 -W 2 8.8.8.8 >/dev/null 2>&1; then
-    echo -e "${RED}Error: No internet connection detected.${NC}"
-    exit 1
+# Check and auto-clean stale database locks
+if [ -f /var/lib/pacman/db.lck ]; then
+    if ! pgrep -x pacman >/dev/null 2>&1; then
+        echo -e "${YELLOW}[!] Detected stale pacman database lock. Removing /var/lib/pacman/db.lck...${NC}"
+        rm -f /var/lib/pacman/db.lck
+    fi
 fi
 
 echo -e "${BOLD}[1/3] Updating system packages and kernel...${NC}"
@@ -34,6 +36,12 @@ if git clone --depth 1 "$REPO_URL" "$TEMP_DIR/repo" 2>/dev/null; then
     if [ -f "$TEMP_DIR/repo/fastfetch/logo.txt" ]; then
         mkdir -p /etc/fastfetch
         cp "$TEMP_DIR/repo/fastfetch/logo.txt" /etc/fastfetch/logo.txt
+    fi
+
+    # Update vld package manager CLI
+    if [ -f "$TEMP_DIR/repo/bin/vld" ]; then
+        cp "$TEMP_DIR/repo/bin/vld" /usr/bin/vld
+        chmod +x /usr/bin/vld
     fi
 
     # Update installer utility and updater itself
@@ -74,11 +82,25 @@ if git clone --depth 1 "$REPO_URL" "$TEMP_DIR/repo" 2>/dev/null; then
         cp "$TEMP_DIR/repo/bootstrap/rootfs/etc/systemd/zram-generator.conf" /etc/systemd/
     fi
 
+    # Update Plymouth theme
+    if [ -d "$TEMP_DIR/repo/plymouth/veldra" ]; then
+        mkdir -p /usr/share/plymouth/themes/veldra
+        cp -r "$TEMP_DIR/repo/plymouth/veldra"/* /usr/share/plymouth/themes/veldra/ 2>/dev/null || true
+        if command -v plymouth-set-default-theme >/dev/null 2>&1; then
+            plymouth-set-default-theme veldra 2>/dev/null || true
+        fi
+    fi
+
+    # Ensure Flathub repository is configured
+    if command -v flatpak >/dev/null 2>&1; then
+        flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo 2>/dev/null || true
+    fi
+
     # Update version
     if [ -f "$TEMP_DIR/repo/version" ]; then
         cp "$TEMP_DIR/repo/version" /etc/veldra-version
     fi
-    echo -e "${GREEN}[OK] Veldra components and wallpapers synchronized successfully.${NC}"
+    echo -e "${GREEN}[OK] Veldra components, vld CLI, and themes synchronized successfully.${NC}"
 else
     echo -e "${YELLOW}[!] Failed to reach repository, skipping script synchronization.${NC}"
 fi
