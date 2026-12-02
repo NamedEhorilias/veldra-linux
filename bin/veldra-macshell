@@ -117,7 +117,7 @@ cmd_install() {
         hyprland hyprlock xdg-desktop-portal-hyprland polkit-kde-agent \
         qt6-declarative qt6-wayland qt6-shadertools qt6-svg qt6-multimedia qt6-multimedia-ffmpeg qt6ct \
         grim wl-clipboard cliphist libnotify wf-recorder hyprpicker hyprsunset \
-        brightnessctl inotify-tools inter-font papirus-icon-theme kitty \
+        brightnessctl inotify-tools inter-font papirus-icon-theme kitty swaybg hyprpaper \
         ffmpeg python sox \
         pipewire pipewire-alsa pipewire-pulse pipewire-jack wireplumber \
         bluez bluez-utils networkmanager curl tar rsync git
