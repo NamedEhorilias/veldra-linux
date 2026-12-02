@@ -61,12 +61,18 @@ trap "rm -rf $TEMP_DIR" EXIT
 REPO_URL="https://github.com/NamedEhorilias/veldra-linux.git"
 if git clone --depth 1 "$REPO_URL" "$TEMP_DIR/repo" 2>/dev/null; then
     # Update all core Veldra CLI utilities
-    for tool in vld veldra-install veldra-update veldra-update-notify veldra-hub veldra-snap veldra-power veldra-shield veldra-mirrors; do
+    for tool in vld veldra-install veldra-update veldra-update-notify veldra-hub veldra-snap veldra-power veldra-shield veldra-mirrors veldra-run veldra-proton veldra-firstboot; do
         if [ -f "$TEMP_DIR/repo/bin/$tool" ]; then
             cp "$TEMP_DIR/repo/bin/$tool" "/usr/bin/$tool"
             chmod +x "/usr/bin/$tool"
         fi
     done
+
+    # Install desktop launcher for Veldra System Hub
+    if [ -f "$TEMP_DIR/repo/etc/applications/veldra-hub.desktop" ]; then
+        mkdir -p /usr/share/applications
+        cp "$TEMP_DIR/repo/etc/applications/veldra-hub.desktop" /usr/share/applications/veldra-hub.desktop
+    fi
 
     # Synchronize wallpapers and GNOME/XFCE configurations
     if [ -d "$TEMP_DIR/repo/wallpapers" ]; then

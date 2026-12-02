@@ -1,0 +1,85 @@
+#!/bin/bash
+# Veldra Linux 1.0.2 - Smart Game & App Booster (veldra-run)
+# Usage in Steam Launch Options: veldra-run %command%
+# Optional flags before command: --hud (enable MangoHud), --perf (force CPU performance profile)
+
+set -e
+
+USE_HUD=0
+FORCE_PERF=0
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --hud)
+            USE_HUD=1
+            shift
+            ;;
+        --perf)
+            FORCE_PERF=1
+            shift
+            ;;
+        --help|-h)
+            echo "veldra-run - Veldra Linux Smart Game & App Booster (v1.0.2)"
+            echo "Usage: veldra-run [--hud] [--perf] <command...>"
+            echo "Steam Launch Options example:"
+            echo "  veldra-run %command%"
+            echo "  veldra-run --hud %command%"
+            exit 0
+            ;;
+        *)
+            break
+            ;;
+    esac
+done
+
+if [ $# -eq 0 ]; then
+    echo "[veldra-run] Error: No command specified. Run 'veldra-run --help' for usage."
+    exit 1
+fi
+
+# Detect GPU vendor for optimal Vulkan / Proton environment flags
+GPU_INFO=""
+if command -v lspci >/dev/null 2>&1; then
+    GPU_INFO=$(lspci | grep -iE 'vga|3d|display' || true)
+fi
+
+# Universal low-stutter shader cache & Wine/Proton tweaks
+export WINE_FULLSCREEN_FSR=1
+export WINE_FULLSCREEN_FSR_STRENGTH=2
+export DXVK_STATE_CACHE=1
+export PROTON_ENABLE_WAYLAND=0
+
+if echo "$GPU_INFO" | grep -qi "AMD\|ATI\|Radeon"; then
+    # Eliminate shader compilation stutter on AMD RADV
+    export RADV_PERFTEST="gpl"
+    export mesa_glthread=true
+fi
+
+if echo "$GPU_INFO" | grep -qi "NVIDIA"; then
+    # Enable NVIDIA DLSS, Reflex, and threaded GL optimizations
+    export PROTON_ENABLE_NVAPI=1
+    export __GL_THREADED_OPTIMIZATIONS=1
+    export __GL_SHADER_DISK_CACHE=1
+    export __GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1
+fi
+
+if [ "$USE_HUD" -eq 1 ]; then
+    export MANGOHUD=1
+fi
+
+# Build execution wrapper
+CMD=("$@")
+if [ "$USE_HUD" -eq 1 ] && command -v mangohud >/dev/null 2>&1; then
+    CMD=(mangohud "${CMD[@]}")
+fi
+if command -v gamemoderun >/dev/null 2>&1; then
+    CMD=(gamemoderun "${CMD[@]}")
+fi
+
+# Optionally boost CPU governor while running and restore on exit
+if [ "$FORCE_PERF" -eq 1 ] && command -v veldra-power >/dev/null 2>&1; then
+    veldra-power performance >/dev/null 2>&1 || true
+    trap 'veldra-power balanced >/dev/null 2>&1 || true' EXIT
+fi
+
+exec "${CMD[@]}"

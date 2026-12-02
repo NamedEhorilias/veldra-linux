@@ -1,0 +1,73 @@
+#!/bin/bash
+# Veldra Linux 1.0.2 - 60-Second New PC Autopilot Setup (veldra-firstboot)
+set -e
+
+RED="\033[0;31m"
+GREEN="\033[0;32m"
+YELLOW="\033[1;33m"
+CYAN="\033[0;36m"
+WHITE="\033[1;37m"
+BOLD="\033[1m"
+NC="\033[0m"
+
+clear
+echo -e "${CYAN}${BOLD}================================================================${NC}"
+echo -e "${WHITE}${BOLD}         VELDRA LINUX 1.0.2 - NEW PC AUTOPILOT SETUP           ${NC}"
+echo -e "${CYAN}${BOLD}================================================================${NC}"
+echo "This wizard configures your brand-new PC in one automated pass:"
+echo "  - Fastest HTTPS download mirrors"
+echo "  - Auto-detected CPU microcode, GPU Vulkan/VA-API/NVIDIA drivers & PipeWire"
+echo "  - Optional Full Gaming Stack + Latest GE-Proton"
+echo "  - Optional Security Shield (UFW Firewall + Encrypted DNS-over-TLS)"
+echo "  - Clean Day-1 Btrfs system snapshot for instant rollback"
+echo ""
+
+read -p "1) Install Full Gaming Stack (Steam, GameMode, MangoHud, Wine, GE-Proton)? [Y/n]: " OPT_GAMING
+OPT_GAMING="${OPT_GAMING:-Y}"
+
+read -p "2) Enable Veldra Security Shield (UFW Firewall + DNS-over-TLS)? [Y/n]: " OPT_SHIELD
+OPT_SHIELD="${OPT_SHIELD:-Y}"
+
+read -p "3) Install Popular Desktop Apps (Vesktop/Discord, Telegram, OBS, VLC)? [y/N]: " OPT_APPS
+OPT_APPS="${OPT_APPS:-N}"
+
+echo -e "\n${BOLD}${CYAN}[1/6] Optimizing download mirrors...${NC}"
+veldra-mirrors 2>/dev/null || echo -e "${YELLOW}[!] Skipping mirror ranking (offline or reflector unavailable).${NC}"
+
+echo -e "\n${BOLD}${CYAN}[2/6] Detecting hardware and installing optimal drivers...${NC}"
+vld drivers
+
+if [[ "$OPT_GAMING" =~ ^[Yy]$ ]]; then
+    echo -e "\n${BOLD}${CYAN}[3/6] Installing Veldra Gaming Stack + Latest GE-Proton...${NC}"
+    vld gaming
+    veldra-proton || true
+else
+    echo -e "\n${BOLD}${CYAN}[3/6] Skipping Gaming Stack (you can run 'vld gaming' anytime).${NC}"
+fi
+
+if [[ "$OPT_SHIELD" =~ ^[Yy]$ ]]; then
+    echo -e "\n${BOLD}${CYAN}[4/6] Activating Veldra Security Shield...${NC}"
+    veldra-shield enable
+else
+    echo -e "\n${BOLD}${CYAN}[4/6] Skipping Security Shield (you can run 'vld shield enable' anytime).${NC}"
+fi
+
+if [[ "$OPT_APPS" =~ ^[Yy]$ ]]; then
+    echo -e "\n${BOLD}${CYAN}[5/6] Installing Desktop Apps (Vesktop, Telegram, OBS, VLC)...${NC}"
+    vld install vesktop telegram obs vlc || true
+else
+    echo -e "\n${BOLD}${CYAN}[5/6] Skipping extra apps (use 'vld hub' anytime to pick bundles).${NC}"
+fi
+
+echo -e "\n${BOLD}${CYAN}[6/6] Running System Doctor & saving Day-1 clean snapshot...${NC}"
+vld doctor --fix || true
+veldra-snap create day1-clean 2>/dev/null || true
+
+echo -e "\n${GREEN}${BOLD}================================================================${NC}"
+echo -e "${GREEN}${BOLD}   [OK] YOUR NEW PC IS 100% READY ON VELDRA LINUX 1.0.2!        ${NC}"
+echo -e "${GREEN}${BOLD}================================================================${NC}"
+echo "Tips:"
+echo "  - Open Control Center anytime : vld hub"
+echo "  - Steam optimal launch option : veldra-run %command%"
+echo "  - Switch CPU profile          : vld power performance"
+echo "  - Run PC speed check          : vld benchmark"

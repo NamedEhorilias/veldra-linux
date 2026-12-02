@@ -152,34 +152,36 @@ shield_menu() {
 while true; do
     show_header
     echo " 1) Full System Update          (Packages + Flathub + Veldra Sync)"
-    echo " 2) Hardware & GPU Drivers      (Auto-detect CPU/GPU/Vulkan/Audio)"
-    echo " 3) Gaming Stack Setup          (Steam, GameMode, MangoHud, Wine)"
-    echo " 4) Quick App Bundles           (Browsers, Discord, OBS, Dev, Games)"
-    echo " 5) Power & Performance Profile (Performance / Balanced / Powersave)"
-    echo " 6) Btrfs Snapshots             (Instant system restore points)"
-    echo " 7) Security Shield             (Firewall + Encrypted DNS + Hardening)"
-    echo " 8) Fastest Mirror Optimizer    (Rank fastest HTTPS mirrors)"
-    echo " 9) System Doctor & Auto-Repair (8-point health check + --fix)"
-    echo " 10) System Cleanup             (Orphans, caches, logs, runtimes)"
-    echo " 11) Quick PC Benchmark         (CPU, Disk, Network latency test)"
-    echo " 12) Fastfetch System Info"
+    echo " 2) New PC Autopilot Setup      (60-sec full hardware + gaming + shield setup)"
+    echo " 3) Hardware & GPU Drivers      (Auto-detect CPU/GPU/Vulkan/Audio)"
+    echo " 4) Gaming Stack & GE-Proton    (Steam, GameMode, MangoHud, Wine, GE-Proton)"
+    echo " 5) Quick App Bundles           (Browsers, Discord, OBS, Dev, Games)"
+    echo " 6) Power & Performance Profile (Performance / Balanced / Powersave)"
+    echo " 7) Btrfs Snapshots             (Instant system restore points)"
+    echo " 8) Security Shield             (Firewall + Encrypted DNS + Hardening)"
+    echo " 9) Fastest Mirror Optimizer    (Rank fastest HTTPS mirrors)"
+    echo " 10) System Doctor & Auto-Repair (8-point health check + --fix)"
+    echo " 11) System Cleanup             (Orphans, caches, logs, runtimes)"
+    echo " 12) Quick PC Benchmark         (CPU, Disk, Network latency test)"
+    echo " 13) Fastfetch System Info"
     echo " 0) Exit"
     echo ""
-    read -p "Select an option [0-12]: " choice
+    read -p "Select an option [0-13]: " choice
 
     case "$choice" in
         1)  vld update || true; pause_prompt ;;
-        2)  vld drivers || true; pause_prompt ;;
-        3)  vld gaming || true; pause_prompt ;;
-        4)  app_bundles_menu ;;
-        5)  power_menu ;;
-        6)  snap_menu ;;
-        7)  shield_menu ;;
-        8)  veldra-mirrors || true; pause_prompt ;;
-        9)  vld doctor --fix || true; pause_prompt ;;
-        10) vld clean || true; pause_prompt ;;
-        11) vld benchmark || true; pause_prompt ;;
-        12) clear; fastfetch || true; pause_prompt ;;
+        2)  veldra-firstboot || true; pause_prompt ;;
+        3)  vld drivers || true; pause_prompt ;;
+        4)  vld gaming || true; veldra-proton || true; pause_prompt ;;
+        5)  app_bundles_menu ;;
+        6)  power_menu ;;
+        7)  snap_menu ;;
+        8)  shield_menu ;;
+        9)  veldra-mirrors || true; pause_prompt ;;
+        10) vld doctor --fix || true; pause_prompt ;;
+        11) vld clean || true; pause_prompt ;;
+        12) vld benchmark || true; pause_prompt ;;
+        13) clear; fastfetch || true; pause_prompt ;;
         0)  echo "Goodbye!"; exit 0 ;;
         *)  ;;
     esac

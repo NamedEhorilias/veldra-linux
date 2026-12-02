@@ -548,6 +548,15 @@ case "$cmd" in
     mirrors|mirror)
         exec veldra-mirrors "$@"
         ;;
+    run|boost|launch)
+        exec veldra-run "$@"
+        ;;
+    proton|ge-proton)
+        exec veldra-proton "$@"
+        ;;
+    setup|firstboot|autopilot)
+        exec veldra-firstboot "$@"
+        ;;
     benchmark|bench)
         cmd_benchmark
         ;;
@@ -555,7 +564,7 @@ case "$cmd" in
         cmd_update
         ;;
     help|--help|-h|*)
-        echo -e "${BOLD}${CYAN}vld - Veldra Linux System & Package Manager CLI (v1.0.1)${NC}"
+        echo -e "${BOLD}${CYAN}vld - Veldra Linux System & Package Manager CLI (v1.0.2)${NC}"
         echo "Usage: vld <command> [arguments]"
         echo ""
         echo "Package Commands:"
@@ -569,8 +578,11 @@ case "$cmd" in
         echo ""
         echo "System & Hardware Commands:"
         echo "  hub                Open the interactive Veldra System Control Center"
+        echo "  setup              Run 60-second New PC Autopilot Setup wizard"
         echo "  drivers            Auto-detect CPU/GPU/Audio and install optimal drivers"
         echo "  gaming             Install complete gaming stack (Steam, GameMode, MangoHud, Wine)"
+        echo "  proton             Download and install latest GE-Proton for Steam"
+        echo "  run [--hud] <cmd>  Launch game/app with GPU, GameMode & shader-cache boost"
         echo "  power [profile]    Switch CPU profile (performance / balanced / powersave)"
         echo "  snap [cmd]         Manage instant Btrfs system snapshots (create / list / delete)"
         echo "  shield [cmd]       Configure UFW firewall, DNS-over-TLS, and kernel hardening"

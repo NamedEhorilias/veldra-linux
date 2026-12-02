@@ -4,6 +4,14 @@ All notable changes to Veldra Linux will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.2] - 2026-12-02
+
+### Added
+- `veldra-firstboot` (`vld setup`): 60-second New PC Autopilot Setup wizard (fastest mirrors, auto CPU/GPU/PipeWire drivers, full Gaming Stack + GE-Proton, Security Shield, Day-1 clean Btrfs snapshot).
+- `veldra-run` (`vld run`): Smart Game & App Booster (`veldra-run %command%` in Steam) with automatic GameMode, optional MangoHud (`--hud`), AMD RADV GPL anti-stutter, NVIDIA NVAPI/DLSS/Reflex, FSR, and automatic CPU performance boost (`--perf`).
+- `veldra-proton` (`vld proton`): One-command latest GE-Proton downloader and installer directly into native and Flatpak Steam.
+- `etc/applications/veldra-hub.desktop`: Native Start Menu desktop launcher for Veldra System Hub on KDE Plasma, GNOME, and XFCE.
+
 ## [1.0.1] - 2026-12-02
 
 ### Added

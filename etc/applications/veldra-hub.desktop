@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Veldra System Hub
+GenericName=System Control Center
+Comment=Manage updates, GPU drivers, gaming stack, Btrfs snapshots, power profiles, and security
+Exec=veldra-hub
+Icon=veldra-logo
+Terminal=true
+Categories=System;Settings;
+Keywords=veldra;vld;drivers;gaming;updates;snapshots;power;security;
