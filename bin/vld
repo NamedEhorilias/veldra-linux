@@ -628,7 +628,7 @@ case "$cmd" in
         cmd_update "$@"
         ;;
     help|--help|-h|*)
-        echo -e "${BOLD}${CYAN}vld - Veldra Linux System & Package Manager CLI (v1.1.0)${NC}"
+        echo -e "${BOLD}${CYAN}vld - Veldra Linux System & Package Manager CLI (v$(tr -d '[:space:]' < /etc/veldra-version 2>/dev/null || echo '1.1.2'))${NC}"
         echo "Usage: vld <command> [arguments]"
         echo ""
         echo "Package Commands:"

@@ -1,0 +1,9 @@
+[Trigger]
+Operation = Upgrade
+Type = Package
+Target = qt6-base
+
+[Action]
+Description = Checking Quickshell Qt6 ABI compatibility for MacShell...
+When = PostTransaction
+Exec = /bin/sh -c 'if command -v qs >/dev/null 2>&1; then if ! qs --version >/dev/null 2>&1; then echo "[veldra-macshell] WARNING: Qt6 upgrade broke Quickshell ABI! Run: vld update macshell"; fi; fi'

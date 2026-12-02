@@ -97,6 +97,22 @@ else
     fail "veldra-macshell doctor crashed"
 fi
 
+if grep -q "qt6-multimedia-ffmpeg" bin/veldra-macshell && \
+   grep -q "check_quickshell_qt_abi" bin/veldra-macshell && \
+   [ -f etc/pacman.d/hooks/90-veldra-quickshell-qt.hook ]; then
+    pass "MacShell includes qt6-multimedia-ffmpeg, Qt6 ABI check, and pacman Qt6 hook"
+else
+    fail "MacShell missing qt6-multimedia-ffmpeg or Qt6 ABI protection"
+fi
+
+if grep -q "VeldraRoot" bootstrap/rootfs/home/veldra/.bash_profile && \
+   grep -q "efibootmgr" bin/veldra-install && \
+   ! grep -q "mirror.yandex.ru" bootstrap/rootfs/etc/pacman.d/mirrorlist 2>/dev/null; then
+    pass "Post-install boot protection, UEFI BootOrder, and clean mirrorlist verified"
+else
+    fail "Missing post-install boot guard or mirrorlist cleanup"
+fi
+
 # 4. Systemd sandboxing verification for veldra-daemon.service
 echo -e "\n--- [4/6] Systemd Sandboxing & Daemon Verification ---"
 if grep -q "NoNewPrivileges=yes" etc/systemd/system/veldra-daemon.service && \

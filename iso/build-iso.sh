@@ -191,6 +191,9 @@ find "${INITRAMFS_DIR}/lib/modules" -name "*.ko.xz" -exec unxz {} + 2>/dev/null 
 find "${INITRAMFS_DIR}/lib/modules" -name "*.ko.zst" -exec zstd -d --rm {} + 2>/dev/null || true
 
 info "  Regenerating modules.dep for initramfs..."
+# Copy initramfs version file (single source of truth)
+cp "${PROJECT_DIR}/version" "${INITRAMFS_DIR}/etc/veldra-version" 2>/dev/null || echo "${VELDRA_VERSION}" > "${INITRAMFS_DIR}/etc/veldra-version"
+
 depmod -b "${INITRAMFS_DIR}" "${KERNEL_VERSION}"
 
 ok "  Kernel modules decompressed and indexed"
@@ -213,17 +216,15 @@ sudo cp "${HOST_KERNEL}" "${ISO_WORK}/boot/vmlinuz"
 sudo chmod 644 "${ISO_WORK}/boot/vmlinuz"
 ok "Kernel copied"
 
-info "Step 4: Building squashfs from rootfs with strict root:root permissions (-all-root)..."
-info "  This may take a few minutes..."
+info "Step 4: Building squashfs from rootfs (-all-root for strict UID 0 system files)..."
+info "  This takes ~1 minute..."
 
-# NOTE: We rely on mksquashfs -all-root to set root:root ownership.
-# Do NOT run chown -R on $ROOTFS — it can break the host if /dev etc are bind-mounted.
 sudo chmod 4755 "${ROOTFS}/bin/mount" "${ROOTFS}/bin/umount" "${ROOTFS}/usr/bin/sudo" 2>/dev/null || true
+sudo chmod 440 "${ROOTFS}/etc/sudoers" 2>/dev/null || true
 
 sudo mksquashfs "$ROOTFS" "${ISO_WORK}/live/veldra.sfs" \
     -all-root \
-    -comp zstd -Xcompression-level 15 \
-    -e boot/vmlinuz-* \
+    -comp zstd -Xcompression-level 9 \
     -e opt/rust-bin-* \
     -e var/db/pkg \
     -e var/cache \
@@ -244,14 +245,14 @@ info "Step 5: Setting up BIOS boot (isolinux)..."
 cp /usr/share/syslinux/isolinux.bin "${ISO_WORK}/isolinux/"
 cp /usr/share/syslinux/ldlinux.c32  "${ISO_WORK}/isolinux/"
 
-cat > "${ISO_WORK}/isolinux/isolinux.cfg" <<'SYSLINUX_CFG'
+cat > "${ISO_WORK}/isolinux/isolinux.cfg" <<SYSLINUX_CFG
 DEFAULT veldra
 PROMPT 0
 TIMEOUT 50
 
 UI vesamenu.c32
 
-MENU TITLE Veldra Linux 0.1.0 (Obsidian)
+MENU TITLE Veldra Linux ${VELDRA_VERSION}
 MENU COLOR border       30;44   #40ffffff #a0000000 std
 MENU COLOR title        1;36;44 #9033ccff #a0000000 std
 MENU COLOR sel          7;37;40 #e0ffffff #20ffffff all
@@ -261,15 +262,19 @@ MENU COLOR timeout_msg  37;40   #80ffffff #00000000 std
 MENU COLOR timeout      1;37;40 #c0ffffff #00000000 std
 
 LABEL veldra
-    MENU LABEL ^Veldra Linux (Live)
+    MENU LABEL ^Veldra Linux ${VELDRA_VERSION} (Live)
     MENU DEFAULT
     KERNEL /boot/vmlinuz
-    APPEND initrd=/boot/initramfs.img root=LABEL=VELDRA_LIVE quiet loglevel=3 audit=0 vt.global_cursor_default=1 console=tty1
+    APPEND initrd=/boot/initramfs.img root=LABEL=VELDRA_LIVE quiet loglevel=3 audit=0 vt.global_cursor_default=1 console=ttyS0,115200 console=tty1
 
 LABEL veldra-verbose
-    MENU LABEL Veldra Linux (^Verbose)
+    MENU LABEL Veldra Linux ${VELDRA_VERSION} (^Verbose)
     KERNEL /boot/vmlinuz
-    APPEND initrd=/boot/initramfs.img root=LABEL=VELDRA_LIVE quiet loglevel=3 audit=0 vt.global_cursor_default=1 console=tty1
+    APPEND initrd=/boot/initramfs.img root=LABEL=VELDRA_LIVE loglevel=5 audit=0 vt.global_cursor_default=1 console=ttyS0,115200 console=tty1
+LABEL local
+    MENU LABEL Boot from ^Local Disk (Installed Veldra Linux)
+    LOCALBOOT 0x80
+
 LABEL memtest
     MENU LABEL ^Reboot
     COM32 reboot.c32
@@ -287,7 +292,7 @@ ok "BIOS boot configured (isolinux)"
 # ---- Step 6: UEFI boot (GRUB) ----
 info "Step 6: Setting up UEFI boot (GRUB)..."
 
-cat > "${ISO_WORK}/boot/grub/grub.cfg" <<'GRUB_CFG'
+cat > "${ISO_WORK}/boot/grub/grub.cfg" <<GRUB_CFG
 set timeout=5
 set default=0
 
@@ -300,14 +305,18 @@ terminal_output gfxterm
 set menu_color_normal=light-cyan/black
 set menu_color_highlight=white/dark-gray
 
-menuentry "Veldra Linux 0.1.0 (Live)" --class veldra --class linux {
-    linux /boot/vmlinuz root=LABEL=VELDRA_LIVE quiet loglevel=3 audit=0 vt.global_cursor_default=1 console=tty1
+menuentry "Veldra Linux ${VELDRA_VERSION} (Live)" --class veldra --class linux {
+    linux /boot/vmlinuz root=LABEL=VELDRA_LIVE quiet loglevel=3 audit=0 vt.global_cursor_default=1 console=ttyS0,115200 console=tty1
     initrd /boot/initramfs.img
 }
 
-menuentry "Veldra Linux (Verbose)" --class veldra --class linux {
-    linux /boot/vmlinuz root=LABEL=VELDRA_LIVE quiet loglevel=3 audit=0 vt.global_cursor_default=1 console=tty1 console=ttyS0
+menuentry "Veldra Linux ${VELDRA_VERSION} (Verbose)" --class veldra --class linux {
+    linux /boot/vmlinuz root=LABEL=VELDRA_LIVE loglevel=5 audit=0 vt.global_cursor_default=1 console=ttyS0,115200 console=tty1
     initrd /boot/initramfs.img
+}
+
+menuentry "Boot from Local Disk (Installed Veldra Linux)" --class harddisk {
+    exit
 }
 
 menuentry "Reboot" --class reboot {
@@ -382,7 +391,7 @@ ok "Size: ${ISO_SIZE}"
 
 echo ""
 echo "============================================="
-echo -e "${GREEN}${BOLD}  Veldra Linux 0.1.0 (Obsidian) Live ISO${NC}"
+echo -e "${GREEN}${BOLD}  Veldra Linux ${VELDRA_VERSION} Live ISO${NC}"
 echo -e "  ${CYAN}${ISO_OUT}${NC}"
 echo -e "  Size: ${ISO_SIZE}"
 echo "============================================="

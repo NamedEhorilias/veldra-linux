@@ -18,7 +18,8 @@ for arg in "$@"; do
     esac
 done
 
-echo -e "${BOLD}${CYAN}=== Veldra Linux Safe System Updater (v1.1.1) ===${NC}\n"
+VELDRA_VERSION="$(tr -d '[:space:]' < /etc/veldra-version 2>/dev/null || echo "1.1.2")"
+echo -e "${BOLD}${CYAN}=== Veldra Linux Safe System Updater (v${VELDRA_VERSION}) ===${NC}\n"
 
 if [ "$EUID" -ne 0 ]; then
     echo -e "${RED}Error: Run updater with root privileges:${NC} sudo veldra-update"

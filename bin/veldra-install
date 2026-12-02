@@ -1,6 +1,10 @@
 #!/bin/bash
-# Veldra Linux 1.0.1 - System Installation Wizard
-set -e
+# Veldra Linux - Hardened System Installation Wizard
+set -euo pipefail
+
+VELDRA_VERSION="$(tr -d '[:space:]' < /etc/veldra-version 2>/dev/null || echo "1.1.2")"
+INSTALL_LOG="/var/log/veldra-install.log"
+MOUNT_TARGET="/mnt/install"
 
 RED="\033[1;31m"
 GREEN="\033[1;32m"
@@ -11,6 +15,37 @@ CYAN="\033[1;36m"
 WHITE="\033[1;37m"
 BOLD="\033[1m"
 NC="\033[0m"
+
+log_msg() {
+    local ts
+    ts=$(date +"%Y-%m-%d %H:%M:%S")
+    echo "[$ts] $*" >> "$INSTALL_LOG" 2>/dev/null || true
+}
+
+cleanup_mounts() {
+    umount "$MOUNT_TARGET/run" 2>/dev/null || true
+    umount "$MOUNT_TARGET/sys/firmware/efi/efivars" 2>/dev/null || true
+    umount "$MOUNT_TARGET/sys" 2>/dev/null || true
+    umount "$MOUNT_TARGET/proc" 2>/dev/null || true
+    umount "$MOUNT_TARGET/dev" 2>/dev/null || true
+    umount "$MOUNT_TARGET/boot/efi" 2>/dev/null || true
+    umount "$MOUNT_TARGET/var/log" 2>/dev/null || true
+    umount "$MOUNT_TARGET/.snapshots" 2>/dev/null || true
+    umount "$MOUNT_TARGET/home" 2>/dev/null || true
+    umount -R "$MOUNT_TARGET" 2>/dev/null || true
+}
+
+on_error() {
+    local exit_code=$?
+    echo -e "\n${RED}================================================================${NC}"
+    echo -e "${RED}  [ERROR] Installation aborted (exit code: ${exit_code})!       ${NC}"
+    echo -e "${RED}  Check full log: ${INSTALL_LOG}                                ${NC}"
+    echo -e "${RED}================================================================${NC}"
+    log_msg "INSTALLATION ABORTED with exit code ${exit_code}"
+    cleanup_mounts
+    exit "$exit_code"
+}
+trap on_error ERR
 
 printf "\033c"
 
@@ -25,7 +60,7 @@ print_banner() {
     echo "    ▀███▀     ███    ███ ███▌    ▄ ███   ▄███   ███    ███   ███    ███"
     echo "     ███      ██████████ █████▄▄██ ████████▀    ███    ███   ███    █▀"
     echo -e "${NC}"
-    echo -e "       ${BOLD}Veldra Linux 1.1.0 - System Installation Wizard${NC}"
+    echo -e "       ${BOLD}Veldra Linux ${VELDRA_VERSION} - System Installation Wizard${NC}"
     echo -e "       ====================================================\n"
 }
 
@@ -36,13 +71,24 @@ if [ "$EUID" -ne 0 ]; then
     exit 1
 fi
 
+# Guard against running installer on an already-installed system
+ROOT_FSTYPE_NOW=$(findmnt -n -o FSTYPE / 2>/dev/null || echo "")
+if [ -f /etc/veldra-installed ] && [ "$ROOT_FSTYPE_NOW" != "overlay" ] && [ "${1:-}" != "--force" ]; then
+    echo -e "${RED}Error: Veldra Linux is already installed on this system (root: ${ROOT_FSTYPE_NOW}).${NC}"
+    echo "Refusing to run installer on an installed OS. Pass --force only if you truly intend to install onto another disk."
+    exit 1
+fi
+
+mkdir -p "$(dirname "$INSTALL_LOG")"
+: > "$INSTALL_LOG"
+log_msg "Started Veldra Linux ${VELDRA_VERSION} Installer"
+
 # Auto-start network daemon
 systemctl start NetworkManager 2>/dev/null || true
 dhcpcd -b 2>/dev/null || true
 sleep 1
 
-# Ensure safe unmount if previous attempt failed
-umount -R /mnt/install 2>/dev/null || true
+cleanup_mounts
 
 # STEP 1: Network
 echo -e "\n${BOLD}${MAGENTA}--- [1/6] Network Setup ---${NC}"
@@ -53,7 +99,7 @@ else
     echo "1) Connect to Wi-Fi now"
     echo "2) Try DHCP on Ethernet"
     echo "3) Skip (offline mode)"
-    read -p "Select option [1-3, default 1]: " NET_OPT
+    read -r -p "Select option [1-3, default 1]: " NET_OPT
     NET_OPT="${NET_OPT:-1}"
     if [ "$NET_OPT" = "1" ]; then
         systemctl start NetworkManager 2>/dev/null || true
@@ -61,168 +107,179 @@ else
         echo -e "${CYAN}Scanning Wi-Fi networks...${NC}"
         nmcli dev wifi rescan 2>/dev/null || true
         nmcli dev wifi list 2>/dev/null || true
-        read -p "Enter Wi-Fi SSID name: " WIFI_SSID
-        read -s -p "Enter Wi-Fi Password: " WIFI_PASS
+        read -r -p "Enter Wi-Fi SSID name: " WIFI_SSID
+        read -r -s -p "Enter Wi-Fi Password: " WIFI_PASS
         echo ""
         nmcli dev wifi connect "$WIFI_SSID" password "$WIFI_PASS" 2>/dev/null || true
     elif [ "$NET_OPT" = "2" ]; then
-        dhcpcd || systemctl restart NetworkManager || true
+        dhcpcd 2>/dev/null || systemctl restart NetworkManager 2>/dev/null || true
     fi
 fi
 
 # STEP 2: Localization
 echo -e "\n${BOLD}${MAGENTA}--- [2/6] Localization & Timezone ---${NC}"
-echo -e "${CYAN}Keyboard Layout:${NC}"
-echo "1) US English (us)"
-echo "2) Russian + US (Alt+Shift switch)"
-read -p "Select layout [1-2, default 2]: " KEY_OPT
-KEY_OPT="${KEY_OPT:-2}"
-if [ "$KEY_OPT" = "2" ]; then
-    SELECTED_KEYMAP="ru"
-    SELECTED_XKB_LAYOUT="us,ru"
-    SELECTED_XKB_OPTIONS="grp:alt_shift_toggle"
-else
-    SELECTED_KEYMAP="us"
-    SELECTED_XKB_LAYOUT="us"
-    SELECTED_XKB_OPTIONS=""
-fi
+while true; do
+    echo -e "${CYAN}Keyboard Layout:${NC}"
+    echo "1) US English (us)"
+    echo "2) Russian + US (Alt+Shift switch)"
+    read -r -p "Select layout [1-2, default 2]: " KEY_OPT
+    KEY_OPT="${KEY_OPT:-2}"
+    case "$KEY_OPT" in
+        1) SELECTED_KEYMAP="us"; SELECTED_XKB_LAYOUT="us"; SELECTED_XKB_OPTIONS=""; break ;;
+        2) SELECTED_KEYMAP="ru"; SELECTED_XKB_LAYOUT="us,ru"; SELECTED_XKB_OPTIONS="grp:alt_shift_toggle"; break ;;
+        *) echo -e "${RED}Invalid choice. Enter 1 or 2.${NC}" ;;
+    esac
+done
 
-echo -e "\n${CYAN}System Language:${NC}"
-echo "1) English (en_US.UTF-8)"
-echo "2) Russian (ru_RU.UTF-8)"
-read -p "Select language [1-2, default 1]: " LOC_OPT
-LOC_OPT="${LOC_OPT:-1}"
-if [ "$LOC_OPT" = "2" ]; then
-    SELECTED_LOCALE="ru_RU.UTF-8"
-else
-    SELECTED_LOCALE="en_US.UTF-8"
-fi
+while true; do
+    echo -e "\n${CYAN}System Language:${NC}"
+    echo "1) English (en_US.UTF-8)"
+    echo "2) Russian (ru_RU.UTF-8)"
+    read -r -p "Select language [1-2, default 1]: " LOC_OPT
+    LOC_OPT="${LOC_OPT:-1}"
+    case "$LOC_OPT" in
+        1) SELECTED_LOCALE="en_US.UTF-8"; break ;;
+        2) SELECTED_LOCALE="ru_RU.UTF-8"; break ;;
+        *) echo -e "${RED}Invalid choice. Enter 1 or 2.${NC}" ;;
+    esac
+done
 
-echo -e "\n${CYAN}Timezone Region:${NC}"
-echo "1) Europe/Moscow"
-echo "2) Europe/Kyiv"
-echo "3) Europe/Minsk"
-echo "4) Asia/Almaty"
-echo "5) UTC"
-echo "6) Custom"
-read -p "Select timezone [1-6, default 1]: " TZ_OPT
-TZ_OPT="${TZ_OPT:-1}"
-case "$TZ_OPT" in
-    1) SELECTED_TZ="Europe/Moscow" ;;
-    2) SELECTED_TZ="Europe/Kyiv" ;;
-    3) SELECTED_TZ="Europe/Minsk" ;;
-    4) SELECTED_TZ="Asia/Almaty" ;;
-    5) SELECTED_TZ="UTC" ;;
-    6) read -p "Enter Timezone: " SELECTED_TZ ;;
-    *) SELECTED_TZ="Europe/Moscow" ;;
-esac
+while true; do
+    echo -e "\n${CYAN}Timezone Region:${NC}"
+    echo "1) Europe/Moscow"
+    echo "2) Europe/Kyiv"
+    echo "3) Europe/Minsk"
+    echo "4) Asia/Almaty"
+    echo "5) UTC"
+    echo "6) Custom"
+    read -r -p "Select timezone [1-6, default 2]: " TZ_OPT
+    TZ_OPT="${TZ_OPT:-2}"
+    case "$TZ_OPT" in
+        1) SELECTED_TZ="Europe/Moscow"; break ;;
+        2) SELECTED_TZ="Europe/Kyiv"; break ;;
+        3) SELECTED_TZ="Europe/Minsk"; break ;;
+        4) SELECTED_TZ="Asia/Almaty"; break ;;
+        5) SELECTED_TZ="UTC"; break ;;
+        6)
+            read -r -p "Enter Timezone (e.g. Europe/Berlin): " SELECTED_TZ
+            if [ -n "$SELECTED_TZ" ] && [ -f "/usr/share/zoneinfo/$SELECTED_TZ" ]; then
+                break
+            else
+                echo -e "${RED}Timezone '/usr/share/zoneinfo/$SELECTED_TZ' not found. Try again.${NC}"
+            fi
+            ;;
+        *) echo -e "${RED}Invalid choice. Enter 1-6.${NC}" ;;
+    esac
+done
 echo -e "${GREEN}[OK] Timezone set to: $SELECTED_TZ${NC}"
 
-# STEP 3: Partitioning & Filesystem
+# STEP 3: Filesystem & Disk Selection (NO formatting until final summary confirmation!)
 echo -e "\n${BOLD}${MAGENTA}--- [3/6] Disk Partitioning, Filesystem & Dual-Boot ---${NC}"
 echo -e "${WHITE}Available Disks & Partitions:${NC}"
 lsblk -o NAME,SIZE,FSTYPE,TYPE,MOUNTPOINT | grep -v loop || true
 echo ""
 
-echo "Root Filesystem:"
-echo "1) Btrfs (zstd compression, modern, fast SSD performance) [RECOMMENDED]"
-echo "2) ext4  (classic, battle-tested)"
-read -p "Select filesystem [1-2, default 1]: " FS_OPT
-FS_OPT="${FS_OPT:-1}"
-if [ "$FS_OPT" = "1" ] && command -v mkfs.btrfs >/dev/null 2>&1; then
-    SELECTED_FS="btrfs"
-else
-    SELECTED_FS="ext4"
+while true; do
+    echo "Root Filesystem:"
+    echo "1) Btrfs (zstd compression, @/@home/@snapshots layout, rollback support) [RECOMMENDED]"
+    echo "2) ext4  (classic, battle-tested)"
+    read -r -p "Select filesystem [1-2, default 1]: " FS_OPT
+    FS_OPT="${FS_OPT:-1}"
+    case "$FS_OPT" in
+        1)
+            # STRICT: Never silently fall back from Btrfs to ext4!
+            if ! command -v mkfs.btrfs >/dev/null 2>&1 || ! command -v btrfs >/dev/null 2>&1; then
+                echo -e "${RED}ERROR: Btrfs tools (mkfs.btrfs / btrfs) are missing in this Live environment!${NC}"
+                echo -e "${RED}Refusing to silently fall back to ext4. Install btrfs-progs or choose ext4 explicitly.${NC}"
+                exit 1
+            fi
+            SELECTED_FS="btrfs"
+            break
+            ;;
+        2)
+            if ! command -v mkfs.ext4 >/dev/null 2>&1; then
+                echo -e "${RED}ERROR: mkfs.ext4 not found! Aborting before disk modification.${NC}"
+                exit 1
+            fi
+            SELECTED_FS="ext4"
+            break
+            ;;
+        *) echo -e "${RED}Invalid choice. Enter 1 or 2.${NC}" ;;
+    esac
+done
+if ! command -v mkfs.fat >/dev/null 2>&1 || ! command -v parted >/dev/null 2>&1 || ! command -v rsync >/dev/null 2>&1; then
+    echo -e "${RED}ERROR: Required tools (mkfs.fat / parted / rsync) missing. Aborting.${NC}"
+    exit 1
 fi
 echo -e "${GREEN}[OK] Filesystem selected: $SELECTED_FS${NC}\n"
 
-echo "Partitioning Method:"
-echo "1) [AUTO] Entire Disk (WIPE disk, create new GPT + EFI + Root) [CLEAN INSTALL]"
-echo "2) [DUAL-BOOT] Manual selection (Choose existing EFI and Root partitions) [SAFE]"
-echo "3) [MANUAL] Open cfdisk partition editor"
-read -p "Select partitioning method [1-3, default 1]: " PART_METHOD
-PART_METHOD="${PART_METHOD:-1}"
+while true; do
+    echo "Partitioning Method:"
+    echo "1) [AUTO] Entire Disk (WIPE disk, create new GPT + EFI + Root) [CLEAN INSTALL]"
+    echo "2) [DUAL-BOOT] Manual selection (Choose existing EFI and Root partitions) [MANUAL - verify carefully]"
+    echo "3) [MANUAL] Open cfdisk partition editor"
+    read -r -p "Select partitioning method [1-3, default 1]: " PART_METHOD
+    PART_METHOD="${PART_METHOD:-1}"
+    case "$PART_METHOD" in
+        1|2|3) break ;;
+        *) echo -e "${RED}Invalid choice. Enter 1, 2, or 3.${NC}" ;;
+    esac
+done
 
 if [ "$PART_METHOD" = "3" ]; then
-    read -p "Enter disk (e.g. sda, vda, nvme0n1): " CF_DISK
+    read -r -p "Enter disk for cfdisk (e.g. sda, vda, nvme0n1): " CF_DISK
+    if [ ! -b "/dev/$CF_DISK" ]; then
+        echo -e "${RED}Error: Disk /dev/$CF_DISK does not exist!${NC}"
+        exit 1
+    fi
     cfdisk "/dev/$CF_DISK" || true
     PART_METHOD="2"
 fi
 
-umount -R /mnt/install 2>/dev/null || true
+TARGET_DISK=""
+PART_EFI=""
+PART_ROOT=""
 
 if [ "$PART_METHOD" = "1" ]; then
-    lsblk -d -o NAME,SIZE,MODEL | grep -v loop
+    lsblk -d -o NAME,SIZE,MODEL | grep -v loop || true
     echo ""
-    read -p "Enter target disk (e.g. sda, vda, nvme0n1): " TARGET_DISK_NAME
-    TARGET_DISK="/dev/$TARGET_DISK_NAME"
-
-    if [ ! -b "$TARGET_DISK" ]; then
-        echo -e "${RED}Error: Disk $TARGET_DISK does not exist!${NC}"
-        exit 1
-    fi
-
-    read -p "Type YES to wipe $TARGET_DISK and install: " CONFIRM
-    if [ "$CONFIRM" != "YES" ]; then
-        echo -e "${YELLOW}Installation aborted.${NC}"
-        exit 1
-    fi
-
-    parted -s "$TARGET_DISK" mklabel gpt
-    parted -s "$TARGET_DISK" mkpart bios_grub 1MiB 3MiB
-    parted -s "$TARGET_DISK" set 1 bios_grub on
-    parted -s "$TARGET_DISK" mkpart ESP fat32 3MiB 515MiB
-    parted -s "$TARGET_DISK" set 2 esp on
-    parted -s "$TARGET_DISK" mkpart primary "$SELECTED_FS" 515MiB 100%
-    sleep 2
-
-    if [[ "$TARGET_DISK_NAME" == *"nvme"* ]] || [[ "$TARGET_DISK_NAME" == *"mmcblk"* ]] || [[ "$TARGET_DISK_NAME" == *"nbd"* ]]; then
-        PART_EFI="${TARGET_DISK}p2"
-        PART_ROOT="${TARGET_DISK}p3"
-    else
-        PART_EFI="${TARGET_DISK}2"
-        PART_ROOT="${TARGET_DISK}3"
-    fi
-
-    mkfs.fat -F32 "$PART_EFI"
-    if [ "$SELECTED_FS" = "btrfs" ]; then
-        mkfs.btrfs -f -L VeldraRoot "$PART_ROOT"
-    else
-        mkfs.ext4 -F -L VeldraRoot "$PART_ROOT"
-    fi
+    while true; do
+        read -r -p "Enter target disk (e.g. sda, vda, nvme0n1): " TARGET_DISK_NAME
+        TARGET_DISK="/dev/${TARGET_DISK_NAME}"
+        if [ -n "$TARGET_DISK_NAME" ] && [ -b "$TARGET_DISK" ]; then
+            break
+        fi
+        echo -e "${RED}Error: Disk '$TARGET_DISK' does not exist! Try again.${NC}"
+    done
 else
-    read -p "Enter existing EFI partition (e.g. sda1, nvme0n1p1): " EFI_PART_NAME
-    PART_EFI="/dev/$EFI_PART_NAME"
-    read -p "Enter target ROOT partition (e.g. sda2, nvme0n1p4): " ROOT_PART_NAME
-    PART_ROOT="/dev/$ROOT_PART_NAME"
-
-    if [ ! -b "$PART_EFI" ] || [ ! -b "$PART_ROOT" ]; then
-        echo -e "${RED}Error: Specified partition ($PART_EFI or $PART_ROOT) does not exist!${NC}"
-        exit 1
-    fi
-
-    read -p "Type YES to format $PART_ROOT ($SELECTED_FS) and proceed: " CONFIRM_DUAL
-    if [ "$CONFIRM_DUAL" != "YES" ]; then
-        echo -e "${YELLOW}Installation aborted.${NC}"
-        exit 1
-    fi
-    if [ "$SELECTED_FS" = "btrfs" ]; then
-        mkfs.btrfs -f -L VeldraRoot "$PART_ROOT"
-    else
-        mkfs.ext4 -F -L VeldraRoot "$PART_ROOT"
-    fi
+    while true; do
+        read -r -p "Enter existing EFI partition (e.g. sda1, nvme0n1p1): " EFI_PART_NAME
+        PART_EFI="/dev/${EFI_PART_NAME}"
+        read -r -p "Enter target ROOT partition (e.g. sda2, nvme0n1p4): " ROOT_PART_NAME
+        PART_ROOT="/dev/${ROOT_PART_NAME}"
+        if [ -n "$EFI_PART_NAME" ] && [ -n "$ROOT_PART_NAME" ] && [ -b "$PART_EFI" ] && [ -b "$PART_ROOT" ] && [ "$PART_EFI" != "$PART_ROOT" ]; then
+            break
+        fi
+        echo -e "${RED}Error: Invalid or identical partitions ($PART_EFI / $PART_ROOT). Try again.${NC}"
+    done
 fi
 
 # STEP 4: Desktop Environment
 echo -e "\n${BOLD}${MAGENTA}--- [4/6] Desktop Environment Selection ---${NC}"
-echo "1) KDE Plasma 6 (Full desktop + SDDM + Konsole + Dolphin + Firefox) [RECOMMENDED]"
-echo "2) XFCE 4 (Lightweight + LightDM + Thunar + Firefox)"
-echo "3) GNOME (Modern desktop + GDM + Nautilus + Firefox)"
-echo "4) Hyprland (Wayland Tiling + Waybar + Kitty + Wofi)"
-echo "5) Hyprland + MacShell (macOS Tahoe-style bar/dock on Quickshell + Hyprland)"
-echo "6) Minimal CLI (Command line only)"
-read -p "Select desktop environment [1-6, default 1]: " DE_OPT
-DE_OPT="${DE_OPT:-1}"
+while true; do
+    echo "1) KDE Plasma 6 (Full desktop + SDDM + Konsole + Dolphin + Firefox) [RECOMMENDED]"
+    echo "2) XFCE 4 (Lightweight + LightDM + Thunar + Firefox)"
+    echo "3) GNOME (Modern desktop + GDM + Nautilus + Firefox)"
+    echo "4) Hyprland (Wayland Tiling + Waybar + Kitty + Wofi)"
+    echo "5) Hyprland + MacShell (macOS Tahoe-style bar/dock on Quickshell + Hyprland)"
+    echo "6) Minimal CLI (Command line only)"
+    read -r -p "Select desktop environment [1-6, default 1]: " DE_OPT
+    DE_OPT="${DE_OPT:-1}"
+    case "$DE_OPT" in
+        1|2|3|4|5|6) break ;;
+        *) echo -e "${RED}Invalid choice. Enter 1-6.${NC}" ;;
+    esac
+done
 
 INSTALL_MACSHELL=0
 case "$DE_OPT" in
@@ -249,10 +306,10 @@ case "$DE_OPT" in
     5)
         SELECTED_DE="hyprland-macshell"
         INSTALL_MACSHELL=1
-        DE_PACKAGES="hyprland hyprlock kitty sddm firefox xdg-desktop-portal-hyprland polkit-kde-agent qt6-declarative qt6-wayland qt6-shadertools qt6-svg qt6ct grim wl-clipboard cliphist libnotify wf-recorder hyprpicker hyprsunset brightnessctl inotify-tools inter-font papirus-icon-theme ttf-dejavu noto-fonts"
+        DE_PACKAGES="hyprland hyprlock kitty sddm firefox xdg-desktop-portal-hyprland polkit-kde-agent qt6-declarative qt6-wayland qt6-shadertools qt6-svg qt6-multimedia qt6-multimedia-ffmpeg qt6ct grim wl-clipboard cliphist libnotify wf-recorder hyprpicker hyprsunset brightnessctl inotify-tools inter-font papirus-icon-theme ffmpeg python sox ttf-dejavu noto-fonts"
         DM_SERVICE="sddm.service"
         ;;
-    *)
+    6)
         SELECTED_DE="cli"
         DE_PACKAGES="ttf-dejavu noto-fonts"
         DM_SERVICE=""
@@ -260,32 +317,99 @@ case "$DE_OPT" in
 esac
 echo -e "${GREEN}[OK] Selected: $SELECTED_DE${NC}"
 
-# STEP 5: User & Hostname
+# STEP 5: User & Hostname (Strict POSIX validation)
 echo -e "\n${BOLD}${MAGENTA}--- [5/6] User Accounts & Hostname ---${NC}"
-read -p "Enter Hostname [default: veldra]: " HOST_NAME
-HOST_NAME="${HOST_NAME:-veldra}"
-
-read -p "Enter Username [default: veldra]: " USER_NAME
-USER_NAME="${USER_NAME:-veldra}"
+while true; do
+    read -r -p "Enter Hostname [default: veldra]: " HOST_NAME
+    HOST_NAME="${HOST_NAME:-veldra}"
+    if [[ "$HOST_NAME" =~ ^[a-zA-Z0-9][a-zA-Z0-9-]{0,62}$ ]]; then
+        break
+    fi
+    echo -e "${RED}Invalid hostname. Use letters, digits, and hyphens only (no leading hyphen).${NC}"
+done
 
 while true; do
-    read -s -p "Enter Password for $USER_NAME: " USER_PASS
+    read -r -p "Enter Username (lowercase letters/digits/_/-) [default: veldra]: " USER_NAME
+    USER_NAME="${USER_NAME:-veldra}"
+    if [[ "$USER_NAME" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] && [ "$USER_NAME" != "root" ]; then
+        break
+    fi
+    echo -e "${RED}Invalid username '$USER_NAME'. Must start with lowercase letter/underscore, no uppercase/spaces, not 'root'.${NC}"
+done
+
+while true; do
+    read -r -s -p "Enter Password for $USER_NAME: " USER_PASS
     echo ""
-    read -s -p "Confirm Password: " USER_PASS_CONFIRM
+    read -r -s -p "Confirm Password: " USER_PASS_CONFIRM
     echo ""
     if [ "$USER_PASS" = "$USER_PASS_CONFIRM" ] && [ -n "$USER_PASS" ]; then
         break
     fi
-    echo -e "${RED}Passwords do not match. Try again.${NC}"
+    echo -e "${RED}Passwords do not match or are empty. Try again.${NC}"
 done
 
-# STEP 6: Install
-echo -e "\n${BOLD}${MAGENTA}--- [6/6] Installing Veldra Linux 1.1.1 ---${NC}"
-MOUNT_TARGET="/mnt/install"
+# ---- FINAL PRE-FORMAT SUMMARY & EXPLICIT CONFIRMATION ----
+echo -e "\n${BOLD}${YELLOW}================================================================${NC}"
+echo -e "${BOLD}${WHITE}              FINAL INSTALLATION SUMMARY (REVIEW)               ${NC}"
+echo -e "${BOLD}${YELLOW}================================================================${NC}"
+echo -e " Version     : ${CYAN}Veldra Linux ${VELDRA_VERSION}${NC}"
+if [ "$PART_METHOD" = "1" ]; then
+    echo -e " Mode        : ${RED}WIPE ENTIRE DISK ${TARGET_DISK}${NC}"
+else
+    echo -e " Mode        : ${YELLOW}DUAL-BOOT (Format ${PART_ROOT}, keep EFI ${PART_EFI})${NC}"
+fi
+echo -e " Filesystem  : ${GREEN}${SELECTED_FS}${NC}"
+echo -e " Desktop     : ${CYAN}${SELECTED_DE}${NC}"
+echo -e " Timezone    : ${CYAN}${SELECTED_TZ}${NC} | Locale: ${CYAN}${SELECTED_LOCALE}${NC}"
+echo -e " Hostname    : ${CYAN}${HOST_NAME}${NC} | User: ${CYAN}${USER_NAME}${NC}"
+echo -e "${BOLD}${YELLOW}================================================================${NC}"
+read -r -p "Type YES to format disk and begin installation (anything else cancels): " FINAL_CONFIRM
+if [ "$FINAL_CONFIRM" != "YES" ]; then
+    echo -e "${YELLOW}Installation cancelled safely. No disk changes were made.${NC}"
+    exit 0
+fi
+
+# STEP 6: Partition, Format, Verify & Install
+echo -e "\n${BOLD}${MAGENTA}--- [6/6] Installing Veldra Linux ${VELDRA_VERSION} ---${NC}"
+log_msg "Partitioning mode=${PART_METHOD}, fs=${SELECTED_FS}, de=${SELECTED_DE}, user=${USER_NAME}"
+
+if [ "$PART_METHOD" = "1" ]; then
+    parted -s "$TARGET_DISK" mklabel gpt
+    parted -s "$TARGET_DISK" mkpart bios_grub 1MiB 3MiB
+    parted -s "$TARGET_DISK" set 1 bios_grub on
+    parted -s "$TARGET_DISK" mkpart ESP fat32 3MiB 515MiB
+    parted -s "$TARGET_DISK" set 2 esp on
+    parted -s "$TARGET_DISK" mkpart primary "$SELECTED_FS" 515MiB 100%
+    partprobe "$TARGET_DISK" 2>/dev/null || true
+    sleep 2
+
+    if [[ "$TARGET_DISK_NAME" == *"nvme"* ]] || [[ "$TARGET_DISK_NAME" == *"mmcblk"* ]] || [[ "$TARGET_DISK_NAME" == *"nbd"* ]]; then
+        PART_EFI="${TARGET_DISK}p2"
+        PART_ROOT="${TARGET_DISK}p3"
+    else
+        PART_EFI="${TARGET_DISK}2"
+        PART_ROOT="${TARGET_DISK}3"
+    fi
+    mkfs.fat -F32 "$PART_EFI" >> "$INSTALL_LOG" 2>&1
+fi
+
+if [ "$SELECTED_FS" = "btrfs" ]; then
+    mkfs.btrfs -f -L VeldraRoot "$PART_ROOT" >> "$INSTALL_LOG" 2>&1
+else
+    mkfs.ext4 -F -L VeldraRoot "$PART_ROOT" >> "$INSTALL_LOG" 2>&1
+fi
+
+# Verify actual formatted filesystem type via blkid
+ACTUAL_FS=$(blkid -s TYPE -o value "$PART_ROOT" 2>/dev/null || echo "unknown")
+if [ "$ACTUAL_FS" != "$SELECTED_FS" ]; then
+    echo -e "${RED}CRITICAL: Formatted filesystem is '${ACTUAL_FS}', expected '${SELECTED_FS}'! Aborting.${NC}"
+    exit 1
+fi
+echo -e "${GREEN}[OK] Verified partition ${PART_ROOT} formatted as ${ACTUAL_FS}${NC}"
+log_msg "Verified ${PART_ROOT} formatted as ${ACTUAL_FS}"
+
 mkdir -p "$MOUNT_TARGET"
 if [ "$SELECTED_FS" = "btrfs" ]; then
-    # Create clean Btrfs subvolume layout (@, @home, @snapshots, @var_log)
-    # so OS rollbacks NEVER touch /home user data or game saves.
     mount "$PART_ROOT" "$MOUNT_TARGET"
     btrfs subvolume create "$MOUNT_TARGET/@" >/dev/null
     btrfs subvolume create "$MOUNT_TARGET/@home" >/dev/null
@@ -304,9 +428,27 @@ fi
 mkdir -p "$MOUNT_TARGET/boot/efi"
 mount "$PART_EFI" "$MOUNT_TARGET/boot/efi"
 
+# Pre-copy disk space check (require >= 8192 MB free)
+TARGET_FREE_MB=$(df -m "$MOUNT_TARGET" | awk 'NR==2 {print $4}')
+if [ "${TARGET_FREE_MB:-0}" -lt 8192 ]; then
+    echo -e "${RED}CRITICAL: Target partition has only ${TARGET_FREE_MB} MB free (need >= 8192 MB). Aborting.${NC}"
+    exit 1
+fi
+echo -e "${GREEN}[OK] Target space available: ${TARGET_FREE_MB} MB${NC}"
+
 echo -e "${CYAN}[*] Copying core system files to disk (1-2 minutes)...${NC}"
-cp /boot/initramfs* "$MOUNT_TARGET/boot/" 2>/dev/null || true
-rsync -aAX --info=progress2 --exclude={"/dev/*","/proc/*","/sys/*","/tmp/*","/run/*","/mnt/*","/media/*","/lost+found","/var/lib/pacman/db.lck"} / "$MOUNT_TARGET/"
+if ! rsync -aAX --info=progress2 \
+    --exclude="/dev/*" --exclude="/proc/*" --exclude="/sys/*" \
+    --exclude="/tmp/*" --exclude="/run/*" --exclude="/mnt/*" \
+    --exclude="/media/*" --exclude="/lost+found" \
+    --exclude="/var/lib/pacman/db.lck" --exclude="/.snapshots/*" \
+    / "$MOUNT_TARGET/"; then
+    echo -e "${RED}CRITICAL: File copy (rsync) failed due to I/O or disk space error!${NC}"
+    echo -e "${RED}Check dmesg and ${INSTALL_LOG}. Installation aborted cleanly.${NC}"
+    exit 1
+fi
+sync
+log_msg "Core system files copied successfully"
 
 # Setup Mounts
 mount --bind /dev "$MOUNT_TARGET/dev"
@@ -372,7 +514,7 @@ Section "InputClass"
 EndSection
 XKB_EOF
 
-# User & Sudo
+# User & Sudo (private 700 home permissions)
 if ! chroot "$MOUNT_TARGET" id "$USER_NAME" >/dev/null 2>&1; then
     chroot "$MOUNT_TARGET" useradd -m -G wheel,audio,video,input,storage -s /bin/bash "$USER_NAME"
 fi
@@ -412,22 +554,37 @@ if command -v lspci >/dev/null 2>&1; then
     fi
 fi
 
-# Initialize pacman keyring and install essential packages + detected hardware drivers
+# Install essential packages + detected hardware drivers (fail loudly on errors - never swallow pacman failure!)
 echo -e "${CYAN}[*] Installing essential runtime, audio, hardware drivers, and Flatpak...${NC}"
+# Remove any pre-seeded untracked plymouth files so pacman owns them cleanly
+rm -f "$MOUNT_TARGET/usr/share/plymouth/themes/spinner/watermark.png" "$MOUNT_TARGET/etc/plymouth/plymouthd.conf" 2>/dev/null || true
 chroot "$MOUNT_TARGET" pacman-key --init 2>/dev/null || true
 chroot "$MOUNT_TARGET" pacman-key --populate archlinux 2>/dev/null || true
 chroot "$MOUNT_TARGET" pacman -Sy --needed --noconfirm archlinux-keyring 2>/dev/null || true
+# Use -Syu + scoped --overwrite ONLY during initial install to transfer ownership
+# of pre-seeded bootstrap/rootfs files to pacman cleanly.
 # shellcheck disable=SC2086
-chroot "$MOUNT_TARGET" pacman -S --needed --noconfirm gcc-libs gcc networkmanager wpa_supplicant grub efibootmgr os-prober $HW_PACKAGES || true
+chroot "$MOUNT_TARGET" pacman -Syu --needed --noconfirm --overwrite="usr/*,etc/xdg/*,etc/fonts/*,etc/gtk-3.0/*,etc/plymouth/*" gcc-libs gcc networkmanager wpa_supplicant grub efibootmgr os-prober $HW_PACKAGES
 
 if [ "$SELECTED_DE" != "cli" ]; then
     echo -e "${CYAN}[*] Installing Desktop Environment ($SELECTED_DE)...${NC}"
     # shellcheck disable=SC2086
-    chroot "$MOUNT_TARGET" pacman -S --needed --noconfirm $DE_PACKAGES || true
+    chroot "$MOUNT_TARGET" pacman -S --needed --noconfirm --overwrite="usr/*,etc/xdg/*,etc/fonts/*,etc/gtk-3.0/*,etc/plymouth/*" $DE_PACKAGES
 fi
 
 # Configure Flathub out of the box
 chroot "$MOUNT_TARGET" flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo 2>/dev/null || true
+
+# Remove Live-ISO-only configs (autologin, live tmpfiles, live installer .bash_profile hook) & mark installed system
+rm -f "$MOUNT_TARGET/etc/systemd/system/getty@tty1.service.d/autologin.conf" 2>/dev/null || true
+rmdir "$MOUNT_TARGET/etc/systemd/system/getty@tty1.service.d" 2>/dev/null || true
+rm -f "$MOUNT_TARGET/etc/tmpfiles.d/veldra-live.conf" 2>/dev/null || true
+for bp in "$MOUNT_TARGET"/home/*/.bash_profile; do
+    if [ -f "$bp" ] && grep -q "veldra-install" "$bp"; then
+        printf "[[ -f ~/.bashrc ]] && . ~/.bashrc\n" > "$bp"
+    fi
+done
+date -Iseconds > "$MOUNT_TARGET/etc/veldra-installed"
 
 # Services
 chroot "$MOUNT_TARGET" systemctl enable NetworkManager.service 2>/dev/null || true
@@ -463,17 +620,15 @@ PLY_EOF
     chroot "$MOUNT_TARGET" plymouth-set-default-theme veldra-bgrt 2>/dev/null || true
 fi
 
-# Branding & Fastfetch config/logo
-cp /usr/share/pixmaps/veldra-logo.svg "$MOUNT_TARGET/usr/share/pixmaps/archlinux-logo-text.svg" 2>/dev/null || true
-cp /usr/share/pixmaps/veldra-logo.svg "$MOUNT_TARGET/usr/share/pixmaps/archlinux-logo-text-dark.svg" 2>/dev/null || true
-cp /usr/share/pixmaps/veldra-logo.svg "$MOUNT_TARGET/usr/share/pixmaps/archlinux-logo.svg" 2>/dev/null || true
-cp /usr/share/pixmaps/veldra-logo.svg "$MOUNT_TARGET/usr/share/pixmaps/veldra-logo.svg" 2>/dev/null || true
+# Rebuild initramfs for target root filesystem (btrfs / ext4)
+echo -e "${CYAN}[*] Building initramfs for installed kernels...${NC}"
+chroot "$MOUNT_TARGET" mkinitcpio -P 2>/dev/null || true
 
+# Branding & Fastfetch config/logo
 mkdir -p "$MOUNT_TARGET/etc/fastfetch" "$MOUNT_TARGET/usr/share/veldra/fastfetch" "$MOUNT_TARGET/home/$USER_NAME/.config/fastfetch"
 cp /etc/fastfetch/config.jsonc "$MOUNT_TARGET/etc/fastfetch/config.jsonc" 2>/dev/null || true
 cp /etc/fastfetch/config.jsonc "$MOUNT_TARGET/home/$USER_NAME/.config/fastfetch/config.jsonc" 2>/dev/null || true
 cp /usr/share/veldra/fastfetch/veldra.txt "$MOUNT_TARGET/usr/share/veldra/fastfetch/veldra.txt" 2>/dev/null || true
-cp /etc/fastfetch/logo.txt "$MOUNT_TARGET/etc/fastfetch/logo.txt" 2>/dev/null || true
 chroot "$MOUNT_TARGET" chown -R "$USER_NAME:$USER_NAME" "/home/$USER_NAME" 2>/dev/null || true
 
 # Clean ld configs & run ldconfig
@@ -490,44 +645,65 @@ if [ "$NVIDIA_DETECTED" -eq 1 ]; then
 fi
 sed -i "s|^GRUB_CMDLINE_LINUX_DEFAULT=.*|GRUB_CMDLINE_LINUX_DEFAULT=\"quiet splash loglevel=3 rd.udev.log_priority=3 vt.global_cursor_default=0 udev.log_priority=3 systemd.show_status=auto${EXTRA_KERNEL_ARGS}\"|" "$MOUNT_TARGET/etc/default/grub" 2>/dev/null || true
 
-# Universal Bootloader: Install both UEFI and BIOS MBR
+# Universal Bootloader: Install both UEFI NVRAM entry (ASUS/Dell/HP/Lenovo) + removable fallback
 if [ -d /sys/firmware/efi ]; then
     echo -e "${CYAN}[*] Installing UEFI GRUB bootloader...${NC}"
+    chroot "$MOUNT_TARGET" grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=Veldra --recheck 2>/dev/null || true
     chroot "$MOUNT_TARGET" grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=BOOT --removable --recheck
-
+    # Prioritize Veldra UEFI NVRAM entry first in BootOrder if firmware allows it (e.g. ASUS Prime B450M-K II)
+    if command -v efibootmgr >/dev/null 2>&1; then
+        VELDRA_BOOTNUM=$(efibootmgr 2>/dev/null | awk '/Veldra/ {gsub(/^Boot|\*.*$/,"",$1); print $1; exit}' || true)
+        CUR_ORDER=$(efibootmgr 2>/dev/null | awk -F': ' '/^BootOrder:/ {print $2}' || true)
+        if [ -n "$VELDRA_BOOTNUM" ] && [ -n "$CUR_ORDER" ]; then
+            NEW_ORDER="${VELDRA_BOOTNUM},$(echo "$CUR_ORDER" | sed "s/${VELDRA_BOOTNUM},//g; s/,${VELDRA_BOOTNUM}//g")"
+            efibootmgr -o "$NEW_ORDER" >/dev/null 2>&1 || true
+        fi
+    fi
     mkdir -p "$MOUNT_TARGET/boot/efi/EFI/BOOT"
     if [ ! -f "$MOUNT_TARGET/boot/efi/EFI/BOOT/BOOTX64.EFI" ]; then
         find "$MOUNT_TARGET/boot/efi/EFI" -name "grubx64.efi" -exec cp {} "$MOUNT_TARGET/boot/efi/EFI/BOOT/BOOTX64.EFI" \; 2>/dev/null || true
-        find "$MOUNT_TARGET/usr/lib/grub/x86_64-efi" -name "grub.efi" -exec cp {} "$MOUNT_TARGET/boot/efi/EFI/BOOT/BOOTX64.EFI" \; 2>/dev/null || true
     fi
-
     if [ -f "$MOUNT_TARGET/boot/efi/EFI/BOOT/BOOTX64.EFI" ]; then
-        echo -e "${GREEN}[OK] UEFI bootloader installed at EFI/BOOT/BOOTX64.EFI${NC}"
+        echo -e "${GREEN}[OK] UEFI bootloader installed (Veldra NVRAM + EFI/BOOT/BOOTX64.EFI fallback)${NC}"
     else
-        echo -e "${RED}[!] WARNING: UEFI bootloader may not have been installed correctly${NC}"
+        echo -e "${RED}[!] ERROR: UEFI bootloader not found at EFI/BOOT/BOOTX64.EFI${NC}"
+        exit 1
     fi
 fi
 
-if [ -n "${TARGET_DISK:-}" ] && [ -b "$TARGET_DISK" ]; then
+if [ -n "$TARGET_DISK" ] && [ -b "$TARGET_DISK" ]; then
     echo -e "${CYAN}[*] Installing BIOS (SeaBIOS/MBR) GRUB bootloader...${NC}"
     chroot "$MOUNT_TARGET" grub-install --target=i386-pc --recheck "$TARGET_DISK" 2>/dev/null || true
 fi
 
 chroot "$MOUNT_TARGET" grub-mkconfig -o /boot/grub/grub.cfg
 
-# Unmount cleanly (including Btrfs subvolumes)
-umount "$MOUNT_TARGET/run" 2>/dev/null || true
-umount "$MOUNT_TARGET/sys" 2>/dev/null || true
-umount "$MOUNT_TARGET/proc" 2>/dev/null || true
-umount "$MOUNT_TARGET/dev" 2>/dev/null || true
-umount "$MOUNT_TARGET/boot/efi" 2>/dev/null || true
-umount "$MOUNT_TARGET/var/log" 2>/dev/null || true
-umount "$MOUNT_TARGET/.snapshots" 2>/dev/null || true
-umount "$MOUNT_TARGET/home" 2>/dev/null || true
-umount "$MOUNT_TARGET" 2>/dev/null || true
+# Verify kernels, initramfs, and GRUB config before reporting success
+for req_boot in "$MOUNT_TARGET/boot/vmlinuz-linux" "$MOUNT_TARGET/boot/initramfs-linux.img" "$MOUNT_TARGET/boot/vmlinuz-linux-lts" "$MOUNT_TARGET/boot/initramfs-linux-lts.img" "$MOUNT_TARGET/boot/grub/grub.cfg"; do
+    if [ ! -s "$req_boot" ]; then
+        echo -e "${RED}[ERROR] Boot integrity check failed: missing or empty ${req_boot}!${NC}"
+        exit 1
+    fi
+done
+echo -e "${GREEN}[OK] Verified main kernel, fallback LTS kernel, initramfs, and GRUB config${NC}"
+
+# Save install log into installed system
+cp "$INSTALL_LOG" "$MOUNT_TARGET/var/log/veldra-install.log" 2>/dev/null || true
+log_msg "Installation completed successfully"
+
+# Unmount cleanly
+trap - ERR
+cleanup_mounts
 
 echo -e "\n${GREEN}================================================================${NC}"
-echo -e "${GREEN}    [OK] Veldra Linux 1.1.1 installation completed!             ${NC}"
+echo -e "${GREEN}  [OK] Installation complete. Remove the installation USB drive ${NC}"
+echo -e "${GREEN}       and press Enter to reboot.                               ${NC}"
 echo -e "${GREEN}================================================================${NC}"
-echo -e "You can now reboot into your new system (sudo reboot)."
-echo -e "After first boot, run ${CYAN}veldra-hub${NC} (or ${CYAN}vld hub${NC}) to open the Control Center."
+if [ "$INSTALL_MACSHELL" -eq 1 ]; then
+    echo -e "After logging in as ${CYAN}${USER_NAME}${NC}, run ${CYAN}vld install macshell${NC} to finish MacShell setup."
+fi
+echo -e "Run ${CYAN}veldra-hub${NC} (or ${CYAN}vld hub${NC}) anytime to open the Control Center."
+if [ -t 0 ]; then
+    read -r -p "Press Enter to reboot (or Ctrl+C to stay in Live shell)..." _
+    reboot
+fi

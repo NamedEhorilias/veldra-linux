@@ -17,6 +17,13 @@ Test Suite: `tests/operation_break_veldra.sh` + `cargo test --workspace` + chroo
 | Native DKMS AIC8800 | Built `aic8800/1.0.0` in `bootstrap/rootfs` chroot for `6.18.66-1-lts` and `7.3.6-arch1-2` | PASS | All 3 modules (`aic_load_fw`, `aic8800_fdrv`, `aic_zlp_quirk`) verified for exact `vermagic`, `depends`, `modules.dep`, `modules.alias` (`a69c:8d80` & `a69c:8d81`) |
 | Daemon Footprint | Live `veldra-daemon --dry-run --interval 3000` for 4s | PASS | `VmRSS = 2440 KiB` (~2.38 MB), `CPU = 0.7%` |
 
+## 1.1.2 Real Interactive VM Verification (2026-12-02)
+
+- **Root cause of 94% EXT4 error -5:** Virtual disk `/tmp/veldra-vm-test.qcow2` was placed on Fedora `tmpfs` `/tmp` (7.7G total, 6.2G used -> `ENOSPC` -> VirtIO `EIO -5` -> aborted ext4 journal). Moving VM disk to real NVMe (`/var/tmp/veldra-112-vm.qcow2`, 30G) resolved it completely; installation copied 100% cleanly.
+- **Real UEFI Btrfs Install & Boot Without ISO:** Installed onto 30G virtual disk (`vda1` bios_grub, `vda2` FAT32 EFI, `vda3` Btrfs `VeldraRoot` with `@`, `@home`, `@snapshots`, `@var_log`, `zram0` active). Detached ISO and booted installed Veldra Linux 1.1.2 into GRUB (`linux 7.3.6-arch1-2` + `linux-lts 6.18.66-1-lts`), SDDM, and live graphical Hyprland (`hyprland.lua`).
+- **MacShell Fix Verified on Installed VM Disk:** Installed `qt6-multimedia 6.12.1-1`, `qt6-multimedia-ffmpeg 6.12.1-1`, `sox`, `ffmpeg`, `python`, `90-veldra-quickshell-qt.hook`, and verified `quickshell 0.3.2-1` (`qs --version` exits 0).
+- **Still Pending Live Check:** Full clean-VM E2E run of the updated 1.1.2 installer (after final ISO rebuild is approved) and live MacShell UI interaction inside QEMU + physical hardware testing on ASUS Prime B450M-K II / RX 470 / AIC8800D80.
+
 ## Tests NOT Executed (and Why)
 
 1. **Physical Hardware Validation (ASUS Prime B450M-K II, Ryzen 5 1600, RX 470, AIC8800D80 USB, USB BT 5.1, 1080p 180Hz):**

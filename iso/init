@@ -40,7 +40,8 @@ echo "   ███ ███    ███    █▄  ███       ███  
 echo "    ▀███▀     ███    ███ ███▌    ▄ ███   ▄███   ███    ███   ███    ███"
 echo "     ███      ██████████ █████▄▄██ ████████▀    ███    ███   ███    █▀"
 echo ""
-echo "  Veldra Linux 0.1.0 — loading live system..."
+VELDRA_VER="$(cat /etc/veldra-version 2>/dev/null || echo '1.1.2')"
+echo "  Veldra Linux ${VELDRA_VER} - loading live system..."
 echo ""
 
 # ---- Load essential kernel modules ----
@@ -169,7 +170,7 @@ mount -t tmpfs tmpfs /mnt/newroot/tmp
 mkdir -p /mnt/newroot/mnt/cdrom
 mount --move /mnt/media /mnt/newroot/mnt/cdrom 2>/dev/null || true
 
-echo "[init] Switching root to OpenRC..."
+echo "[init] Switching root to systemd..."
 
 # Find available init binary in target rootfs
 INIT_BIN=""
