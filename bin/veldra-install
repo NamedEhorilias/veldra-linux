@@ -306,7 +306,7 @@ case "$DE_OPT" in
     5)
         SELECTED_DE="hyprland-macshell"
         INSTALL_MACSHELL=1
-        DE_PACKAGES="hyprland hyprlock kitty sddm firefox xdg-desktop-portal-hyprland polkit-kde-agent qt6-declarative qt6-wayland qt6-shadertools qt6-svg qt6-multimedia qt6-multimedia-ffmpeg qt6ct grim wl-clipboard cliphist libnotify wf-recorder hyprpicker hyprsunset brightnessctl inotify-tools inter-font papirus-icon-theme ffmpeg python sox ttf-dejavu noto-fonts"
+        DE_PACKAGES="hyprland hyprlock kitty thunar sddm firefox xdg-desktop-portal-hyprland polkit-kde-agent qt6-declarative qt6-wayland qt6-shadertools qt6-svg qt6-multimedia qt6-multimedia-ffmpeg qt6ct grim wl-clipboard cliphist libnotify wf-recorder hyprpicker hyprsunset brightnessctl inotify-tools inter-font papirus-icon-theme ffmpeg python sox ttf-dejavu noto-fonts"
         DM_SERVICE="sddm.service"
         ;;
     6)

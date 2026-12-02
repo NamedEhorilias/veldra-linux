@@ -46,10 +46,49 @@ enable_multilib_and_speed() {
     fi
 }
 
+# Safe pacman install: never uses blind --overwrite="*".
+# Only if pacman fails due to UNOWNED leftover seed files ("exists in filesystem"),
+# verifies each conflicting path has no package owner before retrying with exact paths.
+safe_pacman_install() {
+    local err_log
+    err_log=$(mktemp /tmp/vld-pacman.XXXXXX)
+    if $SUDO pacman -S --needed --noconfirm "$@" 2> >(tee "$err_log" >&2); then
+        rm -f "$err_log"
+        return 0
+    fi
+
+    if grep -q "exists in filesystem" "$err_log"; then
+        local unowned_paths=()
+        local has_owned=0
+        while IFS= read -r cpath; do
+            [ -n "$cpath" ] || continue
+            if pacman -Qo "$cpath" >/dev/null 2>&1; then
+                has_owned=1
+                break
+            fi
+            unowned_paths+=("${cpath#/}")
+        done < <(awk '/exists in filesystem$/ {print $2}' "$err_log" | sort -u)
+
+        if [ "$has_owned" -eq 0 ] && [ ${#unowned_paths[@]} -gt 0 ]; then
+            echo -e "${YELLOW}[vld] Reconciling ${#unowned_paths[@]} unowned bootstrap file(s) safely...${NC}"
+            local ow_args=()
+            for p in "${unowned_paths[@]}"; do
+                ow_args+=(--overwrite "$p")
+            done
+            rm -f "$err_log"
+            $SUDO pacman -S --needed --noconfirm "${ow_args[@]}" "$@"
+            return $?
+        fi
+    fi
+
+    rm -f "$err_log"
+    return 1
+}
+
 ensure_flatpak() {
     if ! command -v flatpak >/dev/null 2>&1; then
         echo -e "${CYAN}[vld] Installing Flatpak support...${NC}"
-        $SUDO pacman -S --needed --noconfirm flatpak
+        safe_pacman_install flatpak
     fi
     if ! flatpak remotes 2>/dev/null | grep -q "flathub"; then
         echo -e "${CYAN}[vld] Adding Flathub repository...${NC}"
@@ -116,7 +155,7 @@ cmd_install() {
 
     if [ ${#packages_pacman[@]} -gt 0 ]; then
         echo -e "${BOLD}[vld]${NC} Installing via native repositories: ${CYAN}${packages_pacman[*]}${NC}"
-        $SUDO pacman -S --needed --noconfirm "${packages_pacman[@]}"
+        safe_pacman_install "${packages_pacman[@]}"
     fi
 
     if [ ${#packages_flatpak[@]} -gt 0 ]; then
@@ -310,7 +349,7 @@ cmd_drivers() {
     pkgs+=(linux-firmware)
 
     echo -e "\n${BOLD}[vld]${NC} Installing detected drivers and firmware..."
-    $SUDO pacman -S --needed --noconfirm "${pkgs[@]}"
+    safe_pacman_install "${pkgs[@]}"
 
     # Enable Bluetooth & fstrim
     $SUDO systemctl enable --now bluetooth.service 2>/dev/null || true
@@ -334,7 +373,7 @@ cmd_gaming() {
     enable_multilib_and_speed
 
     echo -e "${CYAN}-> Installing Steam, GameMode, MangoHud, Gamescope, Wine Staging, and Vulkan loaders...${NC}"
-    $SUDO pacman -S --needed --noconfirm \
+    safe_pacman_install \
         steam gamemode lib32-gamemode mangohud lib32-mangohud \
         gamescope vulkan-icd-loader lib32-vulkan-icd-loader \
         wine-staging winetricks giflib lib32-giflib gnutls lib32-gnutls \
@@ -487,7 +526,7 @@ cmd_dev() {
     enable_multilib_and_speed
 
     echo -e "${CYAN}-> Installing fast modern compiler & dev tools (clang, mold, lld, cmake, ninja, rustup, python, neovim, tmux, ripgrep, fd, bat, fzf, docker)...${NC}"
-    $SUDO pacman -S --needed --noconfirm \
+    safe_pacman_install \
         base-devel git clang lld mold cmake ninja rustup python python-pip \
         neovim tmux ripgrep fd bat fzf docker
 
