@@ -60,13 +60,39 @@ trap "rm -rf $TEMP_DIR" EXIT
 
 REPO_URL="https://github.com/NamedEhorilias/veldra-linux.git"
 if git clone --depth 1 "$REPO_URL" "$TEMP_DIR/repo" 2>/dev/null; then
-    # Update all core Veldra CLI utilities
-    for tool in vld veldra-install veldra-update veldra-update-notify veldra-hub veldra-snap veldra-power veldra-shield veldra-mirrors veldra-run veldra-proton veldra-firstboot; do
+    # Update all core Veldra CLI utilities & native Rust daemon binaries
+    for tool in vld veldra-install veldra-update veldra-update-notify veldra-hub veldra-snap veldra-power veldra-shield veldra-mirrors veldra-run veldra-proton veldra-firstboot veldra-wifi-aic8800 veldra-rescue veldra-daemon veldra-ctl; do
         if [ -f "$TEMP_DIR/repo/bin/$tool" ]; then
             cp "$TEMP_DIR/repo/bin/$tool" "/usr/bin/$tool"
             chmod +x "/usr/bin/$tool"
         fi
     done
+
+    # Install & enable native Rust veldra-daemon systemd service
+    if [ -f "$TEMP_DIR/repo/etc/systemd/system/veldra-daemon.service" ]; then
+        mkdir -p /etc/systemd/system
+        cp "$TEMP_DIR/repo/etc/systemd/system/veldra-daemon.service" /etc/systemd/system/veldra-daemon.service
+        systemctl daemon-reload 2>/dev/null || true
+        systemctl enable --now veldra-daemon.service 2>/dev/null || true
+    fi
+
+    # Install hardware, AMDGPU Polaris/RDNA, AIC8800 Wi-Fi, and RAM-aware dev configs
+    if [ -f "$TEMP_DIR/repo/etc/udev/rules.d/99-veldra-aic8800.rules" ]; then
+        mkdir -p /etc/udev/rules.d
+        cp "$TEMP_DIR/repo/etc/udev/rules.d/99-veldra-aic8800.rules" /etc/udev/rules.d/
+    fi
+    if [ -f "$TEMP_DIR/repo/etc/modprobe.d/99-veldra-amdgpu.conf" ]; then
+        mkdir -p /etc/modprobe.d
+        cp "$TEMP_DIR/repo/etc/modprobe.d/99-veldra-amdgpu.conf" /etc/modprobe.d/
+    fi
+    if [ -f "$TEMP_DIR/repo/etc/environment.d/99-veldra-amd.conf" ]; then
+        mkdir -p /etc/environment.d
+        cp "$TEMP_DIR/repo/etc/environment.d/99-veldra-amd.conf" /etc/environment.d/
+    fi
+    if [ -f "$TEMP_DIR/repo/etc/profile.d/99-veldra-dev.sh" ]; then
+        mkdir -p /etc/profile.d
+        cp "$TEMP_DIR/repo/etc/profile.d/99-veldra-dev.sh" /etc/profile.d/
+    fi
 
     # Install desktop launcher for Veldra System Hub
     if [ -f "$TEMP_DIR/repo/etc/applications/veldra-hub.desktop" ]; then

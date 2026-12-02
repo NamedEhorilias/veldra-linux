@@ -4,6 +4,22 @@ All notable changes to Veldra Linux will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.0] - 2026-12-02
+
+### Added
+- `veldra-daemon` & `veldra-ctl` (native compiled Rust system daemon, ~600KB, zero external crate dependencies):
+  - **PSI-Driven Memory Guardian (`memguard`)**: monitors `/proc/pressure/memory` and `/proc/meminfo` in real time with 3 graduated tiers (Warning, High, Emergency), proactive cache/slab trim, and strict protection of compositor/audio/system processes so 8 GB RAM desktops never OOM-freeze.
+  - **Dynamic AMDGPU & CPU Workload Auto-Tuner**: automatically detects active games (ignoring kernel threads like `oom_reaper`), switches AMD Polaris/RDNA GPUs to `manual` + `3D_FULL_SCREEN` DPM profile and CPU to `performance`, and restores `auto`/`schedutil` on exit.
+  - **Live Hardware Telemetry (`veldra-ctl`)**: reports PSI stalls, RAM/ZRAM availability, workload mode, `hwmon` thermal sensors, and safe compiler job count.
+- **AIC8800D80 Wi-Fi 6 Subsystem**: `etc/udev/rules.d/99-veldra-aic8800.rules` (automatic USB CD-ROM -> Wi-Fi mode-switch for `a69c:5721/5723/5724`) + `veldra-wifi-aic8800` DKMS provisioner + bundled `aic8800D80` firmware in Live ISO.
+- **AMDGPU Polaris (RX 470) Tuning**: `etc/modprobe.d/99-veldra-amdgpu.conf` (`ppfeaturemask=0xffffffff`), `etc/environment.d/99-veldra-amd.conf` (`RADV_PERFTEST=gpl`, 12GB shader cache).
+- **RAM-Aware Developer Environment**: `etc/profile.d/99-veldra-dev.sh` (auto-caps `CARGO_BUILD_JOBS`/`MAKEFLAGS` to 6 on 8GB RAM + 12-thread CPUs, auto-enables `mold`/`lld`) + `vld dev` stack installer.
+- **Emergency Recovery & Real Btrfs Rollback**: `veldra-snap restore <name>` (stages rollback with automatic `pre-rollback` safety backup) and `veldra-rescue` (`check`, `fix-grub`, `fix-initramfs`, `fix-pacman`).
+
+### Changed
+- Upgraded ZRAM sizing in `etc/systemd/zram-generator.conf` to `min(ram, 16384)` (100% of RAM up to 16GB with `zstd`) for 8GB DDR4 systems.
+- Tightened `vm.dirty_background_bytes` / `vm.dirty_bytes` to `32MB / 128MB` in `etc/sysctl.d/99-veldra-performance.conf` to prevent SATA SSD write stalls.
+
 ## [1.0.2] - 2026-12-02
 
 ### Added

@@ -1,0 +1,9 @@
+# Veldra Linux 1.1.0 - Automatic USB Mode-Switch for AIC8800D80 / AIC8800DC / AIC8800DW Wi-Fi 6 Adapters
+# Switches the fake Windows driver CD-ROM mass storage mode into real Wi-Fi mode automatically.
+
+ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="a69c", ATTR{idProduct}=="5721", RUN+="/usr/bin/usb_modeswitch -K -v a69c -p 5721"
+ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="a69c", ATTR{idProduct}=="5723", RUN+="/usr/bin/usb_modeswitch -K -v a69c -p 5723"
+ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="a69c", ATTR{idProduct}=="5724", RUN+="/usr/bin/usb_modeswitch -K -v a69c -p 5724"
+ACTION=="add", SUBSYSTEM=="block", ENV{ID_VENDOR_ID}=="a69c", ENV{ID_MODEL_ID}=="5721", RUN+="/usr/bin/eject /dev/%k"
+ACTION=="add", SUBSYSTEM=="block", ENV{ID_VENDOR_ID}=="a69c", ENV{ID_MODEL_ID}=="5723", RUN+="/usr/bin/eject /dev/%k"
+ACTION=="add", SUBSYSTEM=="block", ENV{ID_VENDOR_ID}=="a69c", ENV{ID_MODEL_ID}=="5724", RUN+="/usr/bin/eject /dev/%k"

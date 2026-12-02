@@ -1,0 +1,14 @@
+[Unit]
+Description=Veldra Linux Native Daemon (PSI Memory Guardian, AMDGPU/CPU Auto-Tuner & Telemetry)
+After=local-fs.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/veldra-daemon --interval 1500
+Restart=always
+RestartSec=2
+OOMScoreAdjust=-900
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target

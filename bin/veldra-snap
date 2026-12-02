@@ -117,22 +117,61 @@ cmd_delete() {
     echo -e "${GREEN}[OK] Deleted snapshot: ${name}${NC}"
 }
 
+cmd_restore() {
+    local name="$1"
+    if ! is_btrfs_root; then
+        echo -e "${RED}[veldra-snap] Error: Root filesystem is not Btrfs.${NC}"
+        exit 1
+    fi
+    if [ -z "$name" ]; then
+        echo -e "${RED}[veldra-snap] Error: Specify snapshot name to restore.${NC}"
+        echo "Usage: veldra-snap restore <snapshot_name>"
+        exit 1
+    fi
+    local snap_path="${SNAP_DIR}/${name}"
+    if [ ! -d "$snap_path" ]; then
+        echo -e "${RED}[veldra-snap] Error: Snapshot '$name' not found in ${SNAP_DIR}.${NC}"
+        exit 1
+    fi
+
+    echo -e "${YELLOW}[veldra-snap] WARNING: Preparing rollback to snapshot '${name}'.${NC}"
+    echo -e "${CYAN}-> Step 1: Creating safety snapshot 'pre-rollback' of current state...${NC}"
+    cmd_create "pre-rollback"
+
+    echo -e "${CYAN}-> Step 2: Creating writable restore subvolume from '${name}'...${NC}"
+    local restore_target="${SNAP_DIR}/active-restore-$(date +%Y%m%d%H%M%S)"
+    $SUDO btrfs subvolume snapshot "$snap_path" "$restore_target" >/dev/null
+    local subvol_id
+    subvol_id=$($SUDO btrfs subvolume show "$restore_target" | awk '/Subvolume ID:/ {print $3}')
+
+    if [ -n "$subvol_id" ]; then
+        echo -e "${CYAN}-> Step 3: Setting default Btrfs subvolume ID to ${subvol_id}...${NC}"
+        $SUDO btrfs subvolume set-default "$subvol_id" /
+        echo -e "${GREEN}[OK] Rollback staged! Reboot your PC now to boot into '${name}'.${NC}"
+    else
+        echo -e "${RED}[veldra-snap] Error: Could not determine subvolume ID.${NC}"
+        exit 1
+    fi
+}
+
 cmd="${1:-status}"
 shift 1 2>/dev/null || true
 
 case "$cmd" in
-    create|new|c)  cmd_create "$@" ;;
-    list|ls|l)     cmd_list ;;
-    delete|rm|d)   cmd_delete "$@" ;;
-    status|st|s)   cmd_status ;;
+    create|new|c)    cmd_create "$@" ;;
+    list|ls|l)       cmd_list ;;
+    delete|rm|d)     cmd_delete "$@" ;;
+    restore|rollback) cmd_restore "$@" ;;
+    status|st|s)     cmd_status ;;
     help|-h|--help|*)
-        echo -e "${BOLD}${CYAN}veldra-snap - Veldra Linux Btrfs Snapshot Manager (v1.0.1)${NC}"
+        echo -e "${BOLD}${CYAN}veldra-snap - Veldra Linux Btrfs Snapshot & Rollback Manager (v1.1.0)${NC}"
         echo "Usage: veldra-snap <command> [args]"
         echo ""
         echo "Commands:"
         echo "  status             Show Btrfs snapshot readiness and count"
         echo "  create [label]     Create an instant read-only root snapshot"
         echo "  list               List all saved snapshots"
+        echo "  restore <name>     Stage safe Btrfs rollback (auto-saves pre-rollback backup)"
         echo "  delete <name>      Delete a snapshot by name"
         ;;
 esac

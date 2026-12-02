@@ -1,0 +1,109 @@
+#!/bin/bash
+# Veldra Linux 1.1.0 - Emergency System & Bootloader Recovery Tool (veldra-rescue)
+set -e
+
+RED="\033[0;31m"
+GREEN="\033[0;32m"
+YELLOW="\033[1;33m"
+CYAN="\033[0;36m"
+BOLD="\033[1m"
+NC="\033[0m"
+
+SUDO=""
+if [ "$EUID" -ne 0 ]; then
+    SUDO="sudo"
+fi
+
+cmd_check() {
+    echo -e "${BOLD}${CYAN}=== Veldra Emergency Recovery Diagnostics ===${NC}\n"
+
+    echo -n "[1/5] UEFI / Boot Mode: "
+    if [ -d /sys/firmware/efi ]; then
+        echo -e "${GREEN}UEFI active${NC}"
+    else
+        echo -e "${YELLOW}Legacy BIOS mode${NC}"
+    fi
+
+    echo -n "[2/5] GRUB Configuration (/boot/grub/grub.cfg): "
+    if [ -f /boot/grub/grub.cfg ]; then
+        echo -e "${GREEN}Present${NC}"
+    else
+        echo -e "${RED}Missing (run 'veldra-rescue fix-grub')${NC}"
+    fi
+
+    echo -n "[3/5] Root Filesystem & Snapshots: "
+    local fstype
+    fstype=$(findmnt -n -o FSTYPE / 2>/dev/null || echo "unknown")
+    if [ "$fstype" = "btrfs" ]; then
+        local snaps=0
+        [ -d /.snapshots ] && snaps=$(find /.snapshots -maxdepth 1 -mindepth 1 -type d 2>/dev/null | wc -l || echo 0)
+        echo -e "${GREEN}Btrfs (${snaps} snapshots available)${NC}"
+    else
+        echo -e "${CYAN}${fstype}${NC}"
+    fi
+
+    echo -n "[4/5] Veldra Native Daemon: "
+    if systemctl is-active veldra-daemon.service >/dev/null 2>&1; then
+        echo -e "${GREEN}Running${NC}"
+    elif [ -x /usr/bin/veldra-daemon ]; then
+        echo -e "${YELLOW}Installed (not running)${NC}"
+    else
+        echo -e "${YELLOW}Not installed${NC}"
+    fi
+
+    echo -n "[5/5] Package Database Lock: "
+    if [ -f /var/lib/pacman/db.lck ]; then
+        echo -e "${RED}Locked (/var/lib/pacman/db.lck)${NC}"
+    else
+        echo -e "${GREEN}Healthy${NC}"
+    fi
+}
+
+cmd_fix_grub() {
+    echo -e "${BOLD}${CYAN}=== Rebuilding GRUB Bootloader ===${NC}"
+    if [ -d /sys/firmware/efi ] && mountpoint -q /boot/efi 2>/dev/null; then
+        $SUDO grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=BOOT --removable --recheck
+    fi
+    $SUDO grub-mkconfig -o /boot/grub/grub.cfg
+    echo -e "${GREEN}[OK] GRUB bootloader and menu regenerated.${NC}"
+}
+
+cmd_fix_initramfs() {
+    echo -e "${BOLD}${CYAN}=== Rebuilding Kernel Initramfs ===${NC}"
+    if command -v mkinitcpio >/dev/null 2>&1; then
+        $SUDO mkinitcpio -P
+    elif command -v dracut >/dev/null 2>&1; then
+        $SUDO dracut --regenerate-all --force
+    else
+        echo -e "${RED}Error: Neither mkinitcpio nor dracut found.${NC}"
+        exit 1
+    fi
+    echo -e "${GREEN}[OK] Initramfs rebuilt successfully.${NC}"
+}
+
+cmd_fix_pacman() {
+    echo -e "${BOLD}${CYAN}=== Repairing Package Database & Keyring ===${NC}"
+    $SUDO rm -f /var/lib/pacman/db.lck
+    $SUDO pacman-key --init
+    $SUDO pacman-key --populate archlinux
+    $SUDO pacman -Sy --needed --noconfirm archlinux-keyring
+    echo -e "${GREEN}[OK] Package database and keyring repaired.${NC}"
+}
+
+cmd="${1:-check}"
+case "$cmd" in
+    --check|check|status) cmd_check ;;
+    fix-grub)             cmd_fix_grub ;;
+    fix-initramfs)        cmd_fix_initramfs ;;
+    fix-pacman)           cmd_fix_pacman ;;
+    help|-h|--help|*)
+        echo -e "${BOLD}${CYAN}veldra-rescue - Veldra Linux Emergency Recovery Tool (v1.1.0)${NC}"
+        echo "Usage: veldra-rescue <command>"
+        echo ""
+        echo "Commands:"
+        echo "  check          Run 5-point boot, filesystem, daemon, and DB diagnostics"
+        echo "  fix-grub       Reinstall UEFI GRUB fallback and regenerate grub.cfg"
+        echo "  fix-initramfs  Force-rebuild all kernel initramfs images"
+        echo "  fix-pacman     Clear stale DB locks and reinitialize PGP keyring"
+        ;;
+esac

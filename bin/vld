@@ -459,6 +459,28 @@ cmd_doctor() {
     fi
 }
 
+cmd_dev() {
+    echo -e "${BOLD}${CYAN}=== Veldra Developer Stack Installer ===${NC}\n"
+    check_db_lock
+    enable_multilib_and_speed
+
+    echo -e "${CYAN}-> Installing fast modern compiler & dev tools (clang, mold, lld, cmake, ninja, rustup, python, neovim, tmux, ripgrep, fd, bat, fzf, docker)...${NC}"
+    $SUDO pacman -S --needed --noconfirm --overwrite="*" \
+        base-devel git clang lld mold cmake ninja rustup python python-pip \
+        neovim tmux ripgrep fd bat fzf docker
+
+    local target_user="${SUDO_USER:-$USER}"
+    if [ -n "$target_user" ] && [ "$target_user" != "root" ] && getent group docker >/dev/null 2>&1; then
+        $SUDO usermod -aG docker "$target_user" 2>/dev/null || true
+    fi
+    $SUDO systemctl enable docker.service 2>/dev/null || true
+
+    echo -e "\n${GREEN}[OK] Veldra Developer Stack installed!${NC}"
+    if command -v veldra-ctl >/dev/null 2>&1; then
+        echo -e "Safe parallel build jobs for your RAM/CPU: ${CYAN}$(veldra-ctl jobs)${NC} (auto-configured via /etc/profile.d/99-veldra-dev.sh)"
+    fi
+}
+
 cmd_benchmark() {
     echo -e "${BOLD}${CYAN}=== Veldra Quick PC Benchmark ===${NC}\n"
 
@@ -557,6 +579,18 @@ case "$cmd" in
     setup|firstboot|autopilot)
         exec veldra-firstboot "$@"
         ;;
+    dev|developer|code-stack)
+        cmd_dev
+        ;;
+    daemon|ctl|telemetry|sensors)
+        exec veldra-ctl "$@"
+        ;;
+    wifi|aic8800)
+        exec veldra-wifi-aic8800 "$@"
+        ;;
+    rescue|recover)
+        exec veldra-rescue "$@"
+        ;;
     benchmark|bench)
         cmd_benchmark
         ;;
@@ -564,7 +598,7 @@ case "$cmd" in
         cmd_update
         ;;
     help|--help|-h|*)
-        echo -e "${BOLD}${CYAN}vld - Veldra Linux System & Package Manager CLI (v1.0.2)${NC}"
+        echo -e "${BOLD}${CYAN}vld - Veldra Linux System & Package Manager CLI (v1.1.0)${NC}"
         echo "Usage: vld <command> [arguments]"
         echo ""
         echo "Package Commands:"
@@ -579,13 +613,17 @@ case "$cmd" in
         echo "System & Hardware Commands:"
         echo "  hub                Open the interactive Veldra System Control Center"
         echo "  setup              Run 60-second New PC Autopilot Setup wizard"
+        echo "  daemon [cmd]       Query native Rust daemon (status / mem / sensors / jobs / json)"
         echo "  drivers            Auto-detect CPU/GPU/Audio and install optimal drivers"
+        echo "  wifi [check|inst]  Manage AIC8800D80 Wi-Fi 6 USB mode-switch & DKMS driver"
         echo "  gaming             Install complete gaming stack (Steam, GameMode, MangoHud, Wine)"
+        echo "  dev                Install modern developer stack (clang, mold, lld, rustup, docker)"
         echo "  proton             Download and install latest GE-Proton for Steam"
         echo "  run [--hud] <cmd>  Launch game/app with GPU, GameMode & shader-cache boost"
         echo "  power [profile]    Switch CPU profile (performance / balanced / powersave)"
-        echo "  snap [cmd]         Manage instant Btrfs system snapshots (create / list / delete)"
+        echo "  snap [cmd]         Manage instant Btrfs snapshots & rollback (create/list/restore)"
         echo "  shield [cmd]       Configure UFW firewall, DNS-over-TLS, and kernel hardening"
+        echo "  rescue [cmd]       Emergency recovery (check / fix-grub / fix-initramfs / fix-pacman)"
         echo "  mirrors            Benchmark and select fastest HTTPS download mirrors"
         echo "  benchmark          Run quick CPU, Storage, and Network latency benchmark"
         echo "  doctor [--fix]     Run 8-point system health check (use --fix to auto-repair)"

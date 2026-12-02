@@ -25,7 +25,7 @@ print_banner() {
     echo "    ▀███▀     ███    ███ ███▌    ▄ ███   ▄███   ███    ███   ███    ███"
     echo "     ███      ██████████ █████▄▄██ ████████▀    ███    ███   ███    █▀"
     echo -e "${NC}"
-    echo -e "       ${BOLD}Veldra Linux 1.0.1 - System Installation Wizard${NC}"
+    echo -e "       ${BOLD}Veldra Linux 1.1.0 - System Installation Wizard${NC}"
     echo -e "       ====================================================\n"
 }
 
@@ -362,7 +362,7 @@ chroot "$MOUNT_TARGET" chown -R "$USER_NAME:$USER_NAME" "/home/$USER_NAME" 2>/de
 chroot "$MOUNT_TARGET" chmod 755 "/home/$USER_NAME" 2>/dev/null || true
 
 # Detect CPU microcode and GPU drivers automatically
-HW_PACKAGES="pipewire pipewire-alsa pipewire-pulse pipewire-jack wireplumber bluez bluez-utils zram-generator flatpak plymouth pciutils ufw reflector"
+HW_PACKAGES="pipewire pipewire-alsa pipewire-pulse pipewire-jack wireplumber bluez bluez-utils zram-generator flatpak plymouth pciutils usbutils usb_modeswitch ufw reflector"
 if [ "$SELECTED_FS" = "btrfs" ]; then
     HW_PACKAGES="$HW_PACKAGES btrfs-progs"
     mkdir -p "$MOUNT_TARGET/.snapshots"
@@ -410,6 +410,7 @@ chroot "$MOUNT_TARGET" flatpak remote-add --if-not-exists flathub https://dl.fla
 chroot "$MOUNT_TARGET" systemctl enable NetworkManager.service 2>/dev/null || true
 chroot "$MOUNT_TARGET" systemctl enable bluetooth.service 2>/dev/null || true
 chroot "$MOUNT_TARGET" systemctl enable fstrim.timer 2>/dev/null || true
+chroot "$MOUNT_TARGET" systemctl enable veldra-daemon.service 2>/dev/null || true
 if [ -n "$DM_SERVICE" ]; then
     chroot "$MOUNT_TARGET" systemctl enable "$DM_SERVICE" 2>/dev/null || true
     chroot "$MOUNT_TARGET" systemctl set-default graphical.target
@@ -500,7 +501,7 @@ umount "$MOUNT_TARGET/boot/efi" 2>/dev/null || true
 umount "$MOUNT_TARGET" 2>/dev/null || true
 
 echo -e "\n${GREEN}================================================================${NC}"
-echo -e "${GREEN}    [OK] Veldra Linux 1.0.1 installation completed!             ${NC}"
+echo -e "${GREEN}    [OK] Veldra Linux 1.1.0 installation completed!             ${NC}"
 echo -e "${GREEN}================================================================${NC}"
 echo -e "You can now reboot into your new system (sudo reboot)."
 echo -e "After first boot, run ${CYAN}veldra-hub${NC} (or ${CYAN}vld hub${NC}) to open the Control Center."

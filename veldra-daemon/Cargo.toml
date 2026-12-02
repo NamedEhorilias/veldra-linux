@@ -1,0 +1,16 @@
+[package]
+name = "veldra-daemon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Veldra Linux native system daemon: PSI memory guardian, dynamic AMDGPU/CPU game auto-tuner, and hardware telemetry"
+
+[[bin]]
+name = "veldra-daemon"
+path = "src/bin/veldra-daemon.rs"
+
+[[bin]]
+name = "veldra-ctl"
+path = "src/bin/veldra-ctl.rs"
+
+[dependencies]
