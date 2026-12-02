@@ -104,7 +104,7 @@ else
     REPO_URL="https://github.com/NamedEhorilias/veldra-linux.git"
     if git clone --depth 1 "$REPO_URL" "$TEMP_DIR/repo" 2>/dev/null; then
         # Verify shell scripts with bash -n before atomically installing to /usr/bin
-        for tool in vld veldra-install veldra-update veldra-update-notify veldra-hub veldra-snap veldra-power veldra-shield veldra-mirrors veldra-run veldra-proton veldra-firstboot veldra-wifi-aic8800 veldra-rescue veldra-macshell; do
+        for tool in vld veldra-install veldra-update veldra-update-notify veldra-hub veldra-snap veldra-power veldra-shield veldra-mirrors veldra-run veldra-proton veldra-firstboot veldra-wifi-aic8800 veldra-rescue veldra-macshell veldra-drivers; do
             src="$TEMP_DIR/repo/bin/$tool"
             if [ -s "$src" ]; then
                 if bash -n "$src" 2>/dev/null; then
@@ -189,6 +189,19 @@ if ! find /boot -maxdepth 1 -name "vmlinuz-*" -size +1M 2>/dev/null | grep -q . 
     echo -e "${RED}[!] WARNING: Kernel or initramfs missing/empty in /boot! Run 'veldra-rescue fix-initramfs'.${NC}"
 else
     echo -e "${GREEN}[OK] Kernel and initramfs verified in /boot${NC}"
+fi
+
+# Verify DKMS / Wi-Fi driver compatibility across all installed kernels (critical for Wi-Fi-only PCs)
+if command -v veldra-drivers >/dev/null 2>&1; then
+    if ! veldra-drivers check; then
+        echo -e "${RED}[!] WARNING: Critical DKMS driver check failed after update!${NC}"
+        echo -e "${YELLOW}    Attempting offline DKMS rebuild via 'veldra-drivers repair'...${NC}"
+        veldra-drivers repair || true
+        if ! veldra-drivers check; then
+            echo -e "${RED}[ERROR] DKMS driver still broken for new kernel! Boot 'linux-lts' in GRUB or run 'sudo vld snap restore'.${NC}"
+            exit 1
+        fi
+    fi
 fi
 
 if [ -f /boot/grub/grub.cfg ] && command -v grub-mkconfig >/dev/null 2>&1; then

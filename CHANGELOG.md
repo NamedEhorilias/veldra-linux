@@ -4,6 +4,14 @@ All notable changes to Veldra Linux will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.2.0] - 2026-12-02
+
+### Added
+- **Veldra Driver Infrastructure (`bin/veldra-drivers` / `vld drivers`)**: full hardware & driver manager with `status`, `scan`, `install`, `check`, `missing`, `repair` (100% offline DKMS rebuild from `/usr/src/aic8800-1.0.0`), `update`, `rollback`, and `info`. Inspects live PCI/USB/sysfs/udev/modalias, CPU/Board/GPU/Vulkan/Wi-Fi/Bluetooth (`33fa:0001` via `btusb`)/Audio/Storage/Display states.
+- **Out-of-the-Box Hyprland + MacShell in Installer**: bundled clean upstream `0-ss/MacShell` snapshot in `/usr/share/veldra/macshell-upstream` (zero fork), added `quickshell`, `awww`, `swaybg`, `hyprpaper`, `thunar`, `qt6-multimedia-ffmpeg`, `sox`, `ffmpeg`, `python`, `pipewire-jack`, and automated first-user MacShell setup directly inside `veldra-install` option `5) Hyprland + MacShell`.
+- **Kernel/DKMS Update Protection in `veldra-update`**: runs `veldra-drivers check` (and offline `repair` fallback) after kernel updates so Wi-Fi-only systems (`AIC8800D80`) never silently lose networking; fails loudly while preserving `linux-lts` if DKMS fails.
+- **Safe Unowned-File Reconciliation in `bin/vld`**: `safe_pacman_install` verifies via `pacman -Qo` that conflicting files have zero package owner before retrying with exact paths, eliminating leftover bootstrap `exists in filesystem` failures without blind `--overwrite="*"`.
+
 ## [1.1.2] - 2026-12-02
 
 ### Fixed

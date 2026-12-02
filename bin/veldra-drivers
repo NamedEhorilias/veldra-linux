@@ -1,0 +1,450 @@
+#!/bin/bash
+# Veldra Linux 1.2.0 - Native Hardware & Driver Infrastructure (veldra-drivers)
+# Real hardware detection via PCI/USB/sysfs/udev/modalias, runtime module & firmware checks,
+# DKMS verification across all kernels, and offline-capable repair.
+set -euo pipefail
+
+RED="\033[0;31m"
+GREEN="\033[0;32m"
+YELLOW="\033[1;33m"
+CYAN="\033[0;36m"
+WHITE="\033[1;37m"
+BOLD="\033[1m"
+NC="\033[0m"
+
+SUDO=""
+if [ "$EUID" -ne 0 ]; then
+    SUDO="sudo"
+fi
+
+detect_cpu_vendor() {
+    if grep -qi "AuthenticAMD" /proc/cpuinfo 2>/dev/null; then
+        echo "amd"
+    elif grep -qi "GenuineIntel" /proc/cpuinfo 2>/dev/null; then
+        echo "intel"
+    else
+        echo "unknown"
+    fi
+}
+
+detect_cpu_model() {
+    grep -m1 "model name" /proc/cpuinfo 2>/dev/null | cut -d':' -f2- | xargs || echo "Unknown CPU"
+}
+
+detect_board() {
+    local vendor name
+    vendor=$(cat /sys/class/dmi/id/board_vendor 2>/dev/null || echo "")
+    name=$(cat /sys/class/dmi/id/board_name 2>/dev/null || echo "")
+    if [ -n "$name" ]; then
+        echo "${vendor} ${name}" | xargs
+    else
+        echo "Virtual / Unknown Board"
+    fi
+}
+
+cmd_scan() {
+    echo -e "${BOLD}${CYAN}=== Veldra Hardware Inventory Scan ===${NC}\n"
+
+    # 1. CPU & Motherboard
+    local cpu_vendor cpu_model cpu_drv board
+    cpu_vendor=$(detect_cpu_vendor)
+    cpu_model=$(detect_cpu_model)
+    cpu_drv=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_driver 2>/dev/null || echo "none")
+    board=$(detect_board)
+    echo -e "${BOLD}[CPU]${NC}         ${cpu_model} (vendor: ${cpu_vendor}, cpufreq: ${cpu_drv})"
+    echo -e "${BOLD}[Board]${NC}       ${board}"
+
+    # 2. GPUs (PCI class 03xx)
+    echo -e "${BOLD}[GPU]${NC}"
+    if command -v lspci >/dev/null 2>&1; then
+        lspci -nnk | grep -A 3 -iE 'VGA|3D|Display' | while IFS= read -r line; do
+            echo "              $line"
+        done
+    else
+        echo "              pciutils (lspci) not installed"
+    fi
+
+    # 3. Network (PCI + USB Wi-Fi including AIC8800D80 1111:1111 / a69c:8d80 / a69c:8d81)
+    echo -e "${BOLD}[Network]${NC}"
+    if command -v lspci >/dev/null 2>&1; then
+        lspci -nnk | grep -A 2 -iE 'Network controller|Ethernet controller' | while IFS= read -r line; do
+            echo "              $line"
+        done || true
+    fi
+    if command -v lsusb >/dev/null 2>&1; then
+        local usb_net
+        usb_net=$(lsusb | grep -iE "a69c:|1111:1111|0bda:|0e8d:|148f:|0cf3:|2357:|368b:" || true)
+        if [ -n "$usb_net" ]; then
+            echo "$usb_net" | while IFS= read -r line; do
+                echo "              USB Wi-Fi/Net: $line"
+            done
+        fi
+    fi
+
+    # 4. Bluetooth (including 33fa:0001)
+    echo -e "${BOLD}[Bluetooth]${NC}"
+    if command -v lsusb >/dev/null 2>&1; then
+        local usb_bt
+        usb_bt=$(lsusb | grep -iE "33fa:0001|bluetooth|8087:0|0a12:0001" || true)
+        if [ -n "$usb_bt" ]; then
+            echo "$usb_bt" | while IFS= read -r line; do
+                echo "              $line"
+            done
+        else
+            echo "              No USB Bluetooth adapter currently detected"
+        fi
+    fi
+
+    # 5. Audio
+    echo -e "${BOLD}[Audio]${NC}"
+    if [ -f /proc/asound/cards ]; then
+        grep -E "^ [0-9]" /proc/asound/cards | while IFS= read -r line; do
+            echo "              $line"
+        done || true
+    fi
+
+    # 6. Storage & Active I/O Schedulers
+    echo -e "${BOLD}[Storage]${NC}"
+    for blk in /sys/block/nvme* /sys/block/sd* /sys/block/vd*; do
+        [ -d "$blk" ] || continue
+        local bname rot sched kind
+        bname=$(basename "$blk")
+        rot=$(cat "$blk/queue/rotational" 2>/dev/null || echo "?")
+        sched=$(grep -oE '\[[^]]+\]' "$blk/queue/scheduler" 2>/dev/null || cat "$blk/queue/scheduler" 2>/dev/null || echo "N/A")
+        if [[ "$bname" == nvme* ]]; then kind="NVMe SSD"
+        elif [ "$rot" = "0" ]; then kind="SATA/VirtIO SSD"
+        else kind="HDD"; fi
+        echo "              /dev/${bname} (${kind}, scheduler: ${sched})"
+    done
+
+    # 7. Connected Displays & Modes
+    echo -e "${BOLD}[Displays]${NC}"
+    local found_disp=0
+    for st in /sys/class/drm/card*-*/status; do
+        [ -f "$st" ] || continue
+        if [ "$(cat "$st" 2>/dev/null)" = "connected" ]; then
+            local cname mode
+            cname=$(basename "$(dirname "$st")")
+            mode=$(head -n 1 "$(dirname "$st")/modes" 2>/dev/null || echo "unknown")
+            echo "              ${cname}: connected (preferred mode: ${mode})"
+            found_disp=1
+        fi
+    done
+    if [ "$found_disp" -eq 0 ]; then
+        echo "              No active DRM display outputs detected"
+    fi
+}
+
+cmd_status() {
+    echo -e "${BOLD}${CYAN}=== Veldra Driver Infrastructure Status ===${NC}\n"
+
+    # 1. CPU Microcode
+    local cpu_vendor
+    cpu_vendor=$(detect_cpu_vendor)
+    echo -n "[1/7] CPU Microcode (${cpu_vendor}): "
+    if [ "$cpu_vendor" = "amd" ] && [ -f /boot/amd-ucode.img ]; then
+        echo -e "${GREEN}Installed (/boot/amd-ucode.img)${NC}"
+    elif [ "$cpu_vendor" = "intel" ] && [ -f /boot/intel-ucode.img ]; then
+        echo -e "${GREEN}Installed (/boot/intel-ucode.img)${NC}"
+    elif [ "$cpu_vendor" = "unknown" ]; then
+        echo -e "${CYAN}Generic / VM CPU${NC}"
+    else
+        echo -e "${YELLOW}Missing microcode package (run 'vld drivers install')${NC}"
+    fi
+
+    # 2. GPU Driver & Vulkan Runtime
+    echo -n "[2/7] GPU Kernel Driver & Vulkan: "
+    local gpu_mods=""
+    for m in amdgpu radeon i915 xe nvidia virtio_gpu; do
+        [ -d "/sys/module/$m" ] && gpu_mods="${gpu_mods}${m} "
+    done
+    local vk_count=0
+    vk_count=$(find /usr/share/vulkan/icd.d -name "*.json" 2>/dev/null | wc -l || echo 0)
+    if [ -n "$gpu_mods" ] && [ "$vk_count" -gt 0 ]; then
+        echo -e "${GREEN}Loaded (${gpu_mods}| ${vk_count} Vulkan ICDs)${NC}"
+    elif [ -n "$gpu_mods" ]; then
+        echo -e "${YELLOW}Module loaded (${gpu_mods}), but no Vulkan ICDs found${NC}"
+    else
+        echo -e "${YELLOW}Fallback / framebuffer graphics${NC}"
+    fi
+
+    # 3. Wi-Fi & AIC8800D80
+    echo -n "[3/7] Wi-Fi & AIC8800D80 Subsystem: "
+    if lsmod 2>/dev/null | grep -q "aic8800_fdrv"; then
+        echo -e "${GREEN}AIC8800D80 module loaded and active${NC}"
+    elif [ -d /usr/src/aic8800-1.0.0 ] && [ -f /etc/usb_modeswitch.d/1111:1111 ]; then
+        echo -e "${GREEN}AIC8800D80 DKMS + 1111:1111 mode-switch + firmware ready${NC}"
+    else
+        echo -e "${YELLOW}AIC8800D80 offline DKMS kit incomplete (run 'vld drivers repair')${NC}"
+    fi
+
+    # 4. Bluetooth (including 33fa:0001 via btusb)
+    echo -n "[4/7] Bluetooth (btusb / BlueZ): "
+    local bt_mod="no" bt_svc="off"
+    ([ -d /sys/module/btusb ] || modinfo btusb >/dev/null 2>&1) && bt_mod="ready"
+    systemctl is-active bluetooth.service >/dev/null 2>&1 && bt_svc="active"
+    if [ "$bt_mod" = "ready" ] && [ "$bt_svc" = "active" ]; then
+        echo -e "${GREEN}Ready (btusb available, bluetooth.service active)${NC}"
+    else
+        echo -e "${YELLOW}btusb: ${bt_mod}, bluetooth.service: ${bt_svc}${NC}"
+    fi
+
+    # 5. Audio (PipeWire)
+    echo -n "[5/7] Audio (PipeWire / WirePlumber): "
+    if pgrep -x pipewire >/dev/null 2>&1 && pgrep -x wireplumber >/dev/null 2>&1; then
+        echo -e "${GREEN}Running (PipeWire + WirePlumber active)${NC}"
+    elif command -v pipewire >/dev/null 2>&1; then
+        echo -e "${YELLOW}Installed (not active in current TTY/root session)${NC}"
+    else
+        echo -e "${RED}Not installed (run 'vld drivers install')${NC}"
+    fi
+
+    # 6. DKMS Health across installed kernels
+    echo -n "[6/7] DKMS Kernel Module Health: "
+    if command -v dkms >/dev/null 2>&1; then
+        local broken
+        broken=$(dkms status 2>/dev/null | grep -vi "installed" || true)
+        if [ -z "$broken" ]; then
+            echo -e "${GREEN}All DKMS modules installed cleanly${NC}"
+        else
+            echo -e "${RED}DKMS issue detected: ${broken}${NC}"
+        fi
+    else
+        echo -e "${YELLOW}dkms not installed${NC}"
+    fi
+
+    # 7. Unbound PCI devices check
+    local unbound_cnt=0
+    for dev in /sys/bus/pci/devices/*; do
+        [ -d "$dev" ] || continue
+        local cls
+        cls=$(cat "$dev/class" 2>/dev/null || echo "")
+        # Check display (0x03), network (0x02), multimedia/audio (0x04)
+        if [[ "$cls" == 0x02* ]] || [[ "$cls" == 0x03* ]] || [[ "$cls" == 0x04* ]]; then
+            [ -e "$dev/driver" ] || unbound_cnt=$((unbound_cnt + 1))
+        fi
+    done
+    echo -n "[7/7] Unbound Critical PCI Devices: "
+    if [ "$unbound_cnt" -eq 0 ]; then
+        echo -e "${GREEN}0 (all GPU/Network/Audio PCI devices bound to drivers)${NC}"
+    else
+        echo -e "${YELLOW}${unbound_cnt} device(s) without bound driver (run 'vld drivers missing')${NC}"
+    fi
+}
+
+cmd_missing() {
+    echo -e "${BOLD}${CYAN}=== Devices Without Active Kernel Drivers ===${NC}\n"
+    local found=0
+    for dev in /sys/bus/pci/devices/*; do
+        [ -d "$dev" ] || continue
+        local cls
+        cls=$(cat "$dev/class" 2>/dev/null || echo "")
+        if [[ "$cls" == 0x02* ]] || [[ "$cls" == 0x03* ]] || [[ "$cls" == 0x04* ]]; then
+            if [ ! -e "$dev/driver" ]; then
+                local slot vid pid
+                slot=$(basename "$dev")
+                vid=$(cat "$dev/vendor" 2>/dev/null || echo "?")
+                pid=$(cat "$dev/device" 2>/dev/null || echo "?")
+                echo -e "${YELLOW}[UNBOUND PCI]${NC} ${slot} (class=${cls}, id=${vid}:${pid})"
+                found=$((found + 1))
+            fi
+        fi
+    done
+    if [ "$found" -eq 0 ]; then
+        echo -e "${GREEN}[OK] All critical PCI devices (GPU, Network, Audio) have active kernel drivers.${NC}"
+    fi
+}
+
+cmd_check() {
+    echo -e "${BOLD}${CYAN}=== Kernel & DKMS Compatibility Verification ===${NC}\n"
+    local errors=0
+    for kdir in /usr/lib/modules/*; do
+        [ -d "$kdir" ] || continue
+        local kver
+        kver=$(basename "$kdir")
+        echo -e "${BOLD}Kernel: ${kver}${NC}"
+        if [ -d "$kdir/build" ]; then
+            echo -e "  Headers : ${GREEN}Present${NC}"
+        else
+            echo -e "  Headers : ${YELLOW}Missing (DKMS cannot rebuild for ${kver})${NC}"
+            errors=$((errors + 1))
+        fi
+
+        if [ -d /usr/src/aic8800-1.0.0 ]; then
+            for mod in aic_load_fw aic8800_fdrv aic_zlp_quirk; do
+                local vm
+                vm=$(modinfo -k "$kver" -F vermagic "$mod" 2>/dev/null || echo "")
+                if [[ "$vm" == "${kver} "* ]]; then
+                    echo -e "  ${mod} : ${GREEN}OK (vermagic matches ${kver})${NC}"
+                else
+                    echo -e "  ${mod} : ${RED}MISSING or vermagic mismatch (${vm:-none})${NC}"
+                    errors=$((errors + 1))
+                fi
+            done
+        fi
+    done
+
+    if [ "$errors" -gt 0 ]; then
+        echo -e "\n${RED}[!] Found ${errors} kernel/driver compatibility issue(s). Run 'vld drivers repair'.${NC}"
+        return 1
+    fi
+    echo -e "\n${GREEN}[OK] All installed kernels and DKMS drivers are compatible.${NC}"
+    return 0
+}
+
+cmd_install() {
+    echo -e "${BOLD}${CYAN}=== Veldra Automatic Driver Installation ===${NC}\n"
+
+    # Enable multilib for 32-bit gaming/Vulkan libs
+    if [ -f /etc/pacman.conf ] && grep -q '^#\[multilib\]' /etc/pacman.conf; then
+        $SUDO sed -i '/^#\[multilib\]/,/^#Include/ s/^#//' /etc/pacman.conf
+        $SUDO pacman -Sy --noconfirm >/dev/null 2>&1 || true
+    fi
+
+    local pkgs=(linux-firmware pipewire pipewire-alsa pipewire-pulse pipewire-jack wireplumber bluez bluez-utils usbutils usb_modeswitch pciutils dkms)
+
+    # 1. CPU Microcode
+    local cpu_vendor
+    cpu_vendor=$(detect_cpu_vendor)
+    if [ "$cpu_vendor" = "amd" ]; then
+        echo -e "${CYAN}[CPU]${NC} AMD detected -> amd-ucode"
+        pkgs+=(amd-ucode)
+    elif [ "$cpu_vendor" = "intel" ]; then
+        echo -e "${CYAN}[CPU]${NC} Intel detected -> intel-ucode"
+        pkgs+=(intel-ucode)
+    fi
+
+    # 2. GPU Detection (install ONLY matching vendor drivers - never NVIDIA on AMD-only PCs!)
+    local gpu_info=""
+    command -v lspci >/dev/null 2>&1 && gpu_info=$(lspci -nn | grep -iE 'VGA|3D|Display' || true)
+
+    if echo "$gpu_info" | grep -qiE "1002:|AMD|ATI|Radeon"; then
+        echo -e "${CYAN}[GPU]${NC} AMD Radeon detected -> Mesa, RADV Vulkan, VA-API, VDPAU (64-bit + 32-bit)"
+        pkgs+=(mesa lib32-mesa vulkan-radeon lib32-vulkan-radeon libva-mesa-driver lib32-libva-mesa-driver mesa-vdpau vulkan-icd-loader lib32-vulkan-icd-loader)
+    fi
+    if echo "$gpu_info" | grep -qiE "8086:|Intel"; then
+        echo -e "${CYAN}[GPU]${NC} Intel graphics detected -> Mesa, ANV Vulkan, Intel Media Driver (64-bit + 32-bit)"
+        pkgs+=(mesa lib32-mesa vulkan-intel lib32-vulkan-intel intel-media-driver libva-intel-driver vulkan-icd-loader lib32-vulkan-icd-loader)
+    fi
+    if echo "$gpu_info" | grep -qiE "10de:|NVIDIA"; then
+        echo -e "${CYAN}[GPU]${NC} NVIDIA detected -> nvidia-open-dkms, nvidia-utils, libva-nvidia-driver (64-bit + 32-bit)"
+        pkgs+=(nvidia-open-dkms nvidia-utils lib32-nvidia-utils nvidia-settings libva-nvidia-driver vulkan-icd-loader lib32-vulkan-icd-loader)
+    fi
+
+    # 3. Kernel headers matching installed kernels
+    pacman -Qi linux >/dev/null 2>&1 && pkgs+=(linux-headers)
+    pacman -Qi linux-lts >/dev/null 2>&1 && pkgs+=(linux-lts-headers)
+
+    echo -e "\n${BOLD}[veldra-drivers]${NC} Installing hardware drivers..."
+    if command -v vld >/dev/null 2>&1; then
+        vld install "${pkgs[@]}"
+    else
+        $SUDO pacman -S --needed --noconfirm "${pkgs[@]}"
+    fi
+
+    $SUDO systemctl enable --now bluetooth.service NetworkManager.service fstrim.timer 2>/dev/null || true
+
+    # Rebuild local AIC8800 DKMS if source exists
+    if [ -d /usr/src/aic8800-1.0.0 ]; then
+        cmd_repair
+    fi
+
+    echo -e "\n${GREEN}[OK] Driver installation completed!${NC}"
+}
+
+cmd_repair() {
+    echo -e "${BOLD}${CYAN}=== Veldra Offline Driver & DKMS Repair ===${NC}\n"
+
+    # 1. Reload udev rules (triggers 1111:1111 -> a69c:8d80 mode-switch)
+    echo -e "${CYAN}[1/3] Reloading udev rules (AIC8800 mode-switch & I/O schedulers)...${NC}"
+    $SUDO udevadm control --reload-rules 2>/dev/null || true
+    $SUDO udevadm trigger 2>/dev/null || true
+
+    # 2. Rebuild AIC8800 DKMS from LOCAL /usr/src/aic8800-1.0.0 (works 100% offline!)
+    echo -e "${CYAN}[2/3] Verifying/rebuilding local DKMS modules across all installed kernels...${NC}"
+    if [ -d /usr/src/aic8800-1.0.0 ] && command -v dkms >/dev/null 2>&1; then
+        $SUDO dkms add -m aic8800 -v 1.0.0 2>/dev/null || true
+        for kdir in /usr/lib/modules/*; do
+            [ -d "$kdir/build" ] || continue
+            local kver
+            kver=$(basename "$kdir")
+            if ! modinfo -k "$kver" aic8800_fdrv >/dev/null 2>&1; then
+                echo -e "${CYAN}-> Building aic8800/1.0.0 for ${kver} (offline from /usr/src/aic8800-1.0.0)...${NC}"
+                $SUDO dkms build -m aic8800 -v 1.0.0 -k "$kver"
+                $SUDO dkms install -m aic8800 -v 1.0.0 -k "$kver"
+            fi
+            $SUDO depmod -a "$kver" 2>/dev/null || true
+        done
+    fi
+
+    # 3. Probe modules and restart NetworkManager + Bluetooth
+    echo -e "${CYAN}[3/3] Probing Wi-Fi/BT modules and restarting network services...${NC}"
+    $SUDO modprobe aic_load_fw 2>/dev/null || true
+    $SUDO modprobe aic8800_fdrv 2>/dev/null || true
+    $SUDO modprobe aic_zlp_quirk 2>/dev/null || true
+    $SUDO modprobe btusb 2>/dev/null || true
+    $SUDO systemctl restart NetworkManager.service 2>/dev/null || true
+    $SUDO systemctl restart bluetooth.service 2>/dev/null || true
+
+    echo -e "\n${GREEN}[OK] Offline driver repair complete!${NC}"
+}
+
+cmd_update() {
+    echo -e "${BOLD}${CYAN}=== Safe Driver & Firmware Update ===${NC}\n"
+    if command -v veldra-snap >/dev/null 2>&1; then
+        veldra-snap create pre-driver-update 2>/dev/null || true
+    fi
+    $SUDO pacman -S --needed --noconfirm linux-firmware mesa vulkan-radeon 2>/dev/null || true
+    cmd_repair
+    cmd_check
+}
+
+cmd_rollback() {
+    echo -e "${BOLD}${CYAN}=== Driver / Kernel Rollback ===${NC}\n"
+    if command -v veldra-snap >/dev/null 2>&1; then
+        veldra-snap list
+        echo ""
+        echo "To roll back to a working pre-update snapshot, run:"
+        echo "  sudo vld snap restore <snapshot_name>"
+    else
+        echo "Btrfs snapshot manager not available. Select 'linux-lts' in GRUB boot menu."
+    fi
+}
+
+cmd_info() {
+    cmd_scan
+    echo ""
+    cmd_status
+    echo ""
+    cmd_check || true
+}
+
+cmd="${1:-status}"
+shift 1 2>/dev/null || true
+
+case "$cmd" in
+    status|st)       cmd_status ;;
+    scan|detect)     cmd_scan ;;
+    install|setup)   cmd_install ;;
+    update|upgrade)  cmd_update ;;
+    repair|fix)      cmd_repair ;;
+    rollback|revert) cmd_rollback ;;
+    info|details)    cmd_info ;;
+    check|verify)    cmd_check ;;
+    missing|unbound) cmd_missing ;;
+    help|-h|--help|*)
+        echo -e "${BOLD}${CYAN}vld drivers - Veldra Driver Infrastructure (v1.2.0)${NC}"
+        echo "Usage: vld drivers [command]"
+        echo ""
+        echo "Commands:"
+        echo "  status    Show real runtime driver, module, firmware & DKMS status (default)"
+        echo "  scan      Full hardware inventory (CPU, Board, GPU, Wi-Fi, BT, Audio, Disks, Displays)"
+        echo "  install   Auto-detect hardware and install matching drivers (AMD/Intel/NVIDIA/Audio/BT)"
+        echo "  check     Verify headers, DKMS modules & vermagic across all installed kernels"
+        echo "  missing   List PCI GPU/Network/Audio devices without an active kernel driver"
+        echo "  repair    Offline-capable repair (udev reload, local DKMS rebuild, modprobe, NM/BT)"
+        echo "  update    Safely update firmware/drivers with pre-update Btrfs snapshot"
+        echo "  rollback  Show available Btrfs restore points for driver/kernel rollback"
+        echo "  info      Full combined hardware, status, and kernel compatibility report"
+        ;;
+esac

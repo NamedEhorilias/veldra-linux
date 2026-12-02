@@ -46,7 +46,7 @@ enable_multilib_and_speed() {
     fi
 }
 
-# Safe pacman install: never uses blind --overwrite="*".
+# Safe pacman install: never uses blind wildcard overwrite.
 # Only if pacman fails due to UNOWNED leftover seed files ("exists in filesystem"),
 # verifies each conflicting path has no package owner before retrying with exact paths.
 safe_pacman_install() {
@@ -613,7 +613,11 @@ case "$cmd" in
         cmd_clean
         ;;
     drivers|driver|hw)
-        cmd_drivers
+        if command -v veldra-drivers >/dev/null 2>&1; then
+            exec veldra-drivers "$@"
+        else
+            cmd_drivers
+        fi
         ;;
     gaming|games|game)
         cmd_gaming

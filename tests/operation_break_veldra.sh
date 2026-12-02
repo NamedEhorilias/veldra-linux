@@ -38,7 +38,7 @@ fi
 # 2. Shell syntax + security anti-pattern audit
 echo -e "\n--- [2/6] Shell Script Syntax & Security Pattern Audit ---"
 ALL_SH_OK=1
-for f in bin/vld bin/veldra-install bin/veldra-update bin/veldra-hub bin/veldra-snap bin/veldra-power bin/veldra-shield bin/veldra-mirrors bin/veldra-run bin/veldra-proton bin/veldra-firstboot bin/veldra-wifi-aic8800 bin/veldra-rescue bin/veldra-macshell iso/build-iso.sh etc/profile.d/99-veldra-dev.sh; do
+for f in bin/vld bin/veldra-install bin/veldra-update bin/veldra-hub bin/veldra-snap bin/veldra-power bin/veldra-shield bin/veldra-mirrors bin/veldra-run bin/veldra-proton bin/veldra-firstboot bin/veldra-wifi-aic8800 bin/veldra-rescue bin/veldra-macshell bin/veldra-drivers iso/build-iso.sh etc/profile.d/99-veldra-dev.sh; do
     if ! bash -n "$f" 2>/dev/null; then
         fail "bash -n failed for $f"
         ALL_SH_OK=0
@@ -189,6 +189,12 @@ if [ -d bootstrap/rootfs/usr/lib/modules ]; then
         fi
     done
     [ "$FOUND_KERNELS" -ge 2 ] && pass "Both main and fallback LTS native kernels verified (${FOUND_KERNELS} kernels)" || fail "Expected >= 2 native kernels in rootfs"
+fi
+
+if ./bin/veldra-drivers scan >/dev/null 2>&1 && ./bin/veldra-drivers status >/dev/null 2>&1 && ./bin/veldra-drivers missing >/dev/null 2>&1; then
+    pass "veldra-drivers (scan, status, missing) execute cleanly on live hardware"
+else
+    fail "veldra-drivers failed live execution"
 fi
 
 echo ""
