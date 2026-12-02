@@ -4,6 +4,17 @@ All notable changes to Veldra Linux will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.1] - 2026-12-02
+
+### Fixed
+- **AIC8800D80 Offline Live ISO & Mode-Switch (`1111:1111` -> `a69c:8d80` -> `a69c:8d81`)**: added exact SCSI CBW mode-switch config (`etc/usb_modeswitch.d/1111_1111`), complete udev rules (`99-veldra-aic8800.rules`), bundled `usb_modeswitch` binary, all `aic8800*` firmware directories, and `aic_load_fw.ko*` + `aic8800_fdrv.ko*` kernel modules + `depmod` in `bootstrap/rootfs` and `iso/build-iso.sh`.
+- **Safe Memory Guardian (`veldra-daemon`)**: completely removed forced `/proc/sys/vm/drop_caches` eviction (prevents microstutters), added `oom_score_adj` protection for compositors/PipeWire, and restricted emergency termination strictly to huge stateless compiler workers (`cc1`/`cc1plus`/`rustc`/`ld`/`mold`) so browsers, IDEs, editors, and games with unsaved data are never killed.
+- **Zero-Conflict Auto-Tuner & Exact State Restore (`veldra-daemon`, `veldra-run`, `veldra-power`)**: `veldra-daemon` now respects `manual_override` and active `gamemoded`, captures exact previous CPU governor and AMDGPU DPM level before entering gaming mode, and restores those exact values on exit. Reduced poll interval to 3000ms and skipped `/proc/<pid>/status` reads during normal pressure.
+- **Removed Unsafe/Obsolete GPU Flags**: removed `ppfeaturemask=0xffffffff` and `si_support=1 cik_support=1` from `99-veldra-amdgpu.conf` (prevents 180Hz flicker/hangs on RX 470 Polaris 10) and removed obsolete `RADV_PERFTEST=gpl` (default since Mesa 23.1).
+- **Proper Btrfs Subvolume Layout & Atomic `@` Rollback**: `veldra-install` now creates `@`, `@home`, `@snapshots`, and `@var_log` subvolumes, installs fallback `linux-lts` kernel, and installs `etc/grub.d/41_veldra_snapshots` for bootable GRUB snapshot entries. `veldra-snap restore` now performs an atomic `@` subvolume swap on top-level Btrfs (`subvolid=5`), keeping `@home`, `fstab`, `rootflags=subvol=@`, and GRUB intact.
+- **Hardened Updates & Package Installs**: removed unsafe `--overwrite="*"` from `vld`, `veldra-install`, and `veldra-update`; added pre-flight `/ ` (>=2GB), `/boot` (>=150MB), and network checks, `bash -n` script validation before install, and post-update kernel/initramfs verification in `veldra-update`.
+- Replaced 54MB debug `vapp` binary in `bootstrap/rootfs/usr/bin/vapp` with lean release build.
+
 ## [1.1.0] - 2026-12-02
 
 ### Added

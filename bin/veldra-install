@@ -272,11 +272,24 @@ while true; do
 done
 
 # STEP 6: Install
-echo -e "\n${BOLD}${MAGENTA}--- [6/6] Installing Veldra Linux 1.0.1 ---${NC}"
+echo -e "\n${BOLD}${MAGENTA}--- [6/6] Installing Veldra Linux 1.1.1 ---${NC}"
 MOUNT_TARGET="/mnt/install"
 mkdir -p "$MOUNT_TARGET"
 if [ "$SELECTED_FS" = "btrfs" ]; then
-    mount -o compress=zstd:1,noatime,discard=async "$PART_ROOT" "$MOUNT_TARGET"
+    # Create clean Btrfs subvolume layout (@, @home, @snapshots, @var_log)
+    # so OS rollbacks NEVER touch /home user data or game saves.
+    mount "$PART_ROOT" "$MOUNT_TARGET"
+    btrfs subvolume create "$MOUNT_TARGET/@" >/dev/null
+    btrfs subvolume create "$MOUNT_TARGET/@home" >/dev/null
+    btrfs subvolume create "$MOUNT_TARGET/@snapshots" >/dev/null
+    btrfs subvolume create "$MOUNT_TARGET/@var_log" >/dev/null
+    umount "$MOUNT_TARGET"
+
+    mount -o subvol=@,compress=zstd:1,noatime,discard=async "$PART_ROOT" "$MOUNT_TARGET"
+    mkdir -p "$MOUNT_TARGET/home" "$MOUNT_TARGET/.snapshots" "$MOUNT_TARGET/var/log"
+    mount -o subvol=@home,compress=zstd:1,noatime,discard=async "$PART_ROOT" "$MOUNT_TARGET/home"
+    mount -o subvol=@snapshots,compress=zstd:1,noatime,discard=async "$PART_ROOT" "$MOUNT_TARGET/.snapshots"
+    mount -o subvol=@var_log,compress=zstd:1,noatime,discard=async "$PART_ROOT" "$MOUNT_TARGET/var/log"
 else
     mount "$PART_ROOT" "$MOUNT_TARGET"
 fi
@@ -317,8 +330,11 @@ EFI_UUID=$(blkid -s UUID -o value "$PART_EFI")
 ROOT_UUID=$(blkid -s UUID -o value "$PART_ROOT")
 if [ "$SELECTED_FS" = "btrfs" ]; then
     cat > "$MOUNT_TARGET/etc/fstab" << FSTAB_EOF
-UUID=$ROOT_UUID  /         btrfs  rw,noatime,compress=zstd:1,discard=async  0  0
-UUID=$EFI_UUID  /boot/efi  vfat   rw,relatime,fmask=0022,dmask=0022         0  2
+UUID=$ROOT_UUID  /           btrfs  rw,noatime,compress=zstd:1,discard=async,subvol=@           0  0
+UUID=$ROOT_UUID  /home       btrfs  rw,noatime,compress=zstd:1,discard=async,subvol=@home       0  0
+UUID=$ROOT_UUID  /.snapshots btrfs  rw,noatime,compress=zstd:1,discard=async,subvol=@snapshots  0  0
+UUID=$ROOT_UUID  /var/log    btrfs  rw,noatime,compress=zstd:1,discard=async,subvol=@var_log    0  0
+UUID=$EFI_UUID   /boot/efi   vfat   rw,relatime,fmask=0022,dmask=0022                           0  2
 FSTAB_EOF
 else
     cat > "$MOUNT_TARGET/etc/fstab" << FSTAB_EOF
@@ -361,11 +377,10 @@ chmod 440 "$MOUNT_TARGET/etc/sudoers.d/wheel"
 chroot "$MOUNT_TARGET" chown -R "$USER_NAME:$USER_NAME" "/home/$USER_NAME" 2>/dev/null || true
 chroot "$MOUNT_TARGET" chmod 755 "/home/$USER_NAME" 2>/dev/null || true
 
-# Detect CPU microcode and GPU drivers automatically
-HW_PACKAGES="pipewire pipewire-alsa pipewire-pulse pipewire-jack wireplumber bluez bluez-utils zram-generator flatpak plymouth pciutils usbutils usb_modeswitch ufw reflector"
+# Detect CPU microcode and GPU drivers automatically + install fallback linux-lts kernel
+HW_PACKAGES="linux-lts linux-lts-headers pipewire pipewire-alsa pipewire-pulse pipewire-jack wireplumber bluez bluez-utils zram-generator flatpak plymouth pciutils usbutils usb_modeswitch ufw reflector"
 if [ "$SELECTED_FS" = "btrfs" ]; then
     HW_PACKAGES="$HW_PACKAGES btrfs-progs"
-    mkdir -p "$MOUNT_TARGET/.snapshots"
 fi
 
 if grep -qi "AuthenticAMD" /proc/cpuinfo 2>/dev/null; then
@@ -393,14 +408,14 @@ fi
 echo -e "${CYAN}[*] Installing essential runtime, audio, hardware drivers, and Flatpak...${NC}"
 chroot "$MOUNT_TARGET" pacman-key --init 2>/dev/null || true
 chroot "$MOUNT_TARGET" pacman-key --populate archlinux 2>/dev/null || true
-chroot "$MOUNT_TARGET" pacman -Sy --needed --noconfirm --overwrite="*" archlinux-keyring 2>/dev/null || true
+chroot "$MOUNT_TARGET" pacman -Sy --needed --noconfirm archlinux-keyring 2>/dev/null || true
 # shellcheck disable=SC2086
-chroot "$MOUNT_TARGET" pacman -S --needed --noconfirm --overwrite="*" gcc-libs gcc networkmanager wpa_supplicant grub efibootmgr os-prober $HW_PACKAGES || true
+chroot "$MOUNT_TARGET" pacman -S --needed --noconfirm gcc-libs gcc networkmanager wpa_supplicant grub efibootmgr os-prober $HW_PACKAGES || true
 
 if [ "$SELECTED_DE" != "cli" ]; then
     echo -e "${CYAN}[*] Installing Desktop Environment ($SELECTED_DE)...${NC}"
     # shellcheck disable=SC2086
-    chroot "$MOUNT_TARGET" pacman -S --needed --noconfirm --overwrite="*" $DE_PACKAGES || true
+    chroot "$MOUNT_TARGET" pacman -S --needed --noconfirm $DE_PACKAGES || true
 fi
 
 # Configure Flathub out of the box
@@ -492,16 +507,19 @@ fi
 
 chroot "$MOUNT_TARGET" grub-mkconfig -o /boot/grub/grub.cfg
 
-# Unmount
+# Unmount cleanly (including Btrfs subvolumes)
 umount "$MOUNT_TARGET/run" 2>/dev/null || true
 umount "$MOUNT_TARGET/sys" 2>/dev/null || true
 umount "$MOUNT_TARGET/proc" 2>/dev/null || true
 umount "$MOUNT_TARGET/dev" 2>/dev/null || true
 umount "$MOUNT_TARGET/boot/efi" 2>/dev/null || true
+umount "$MOUNT_TARGET/var/log" 2>/dev/null || true
+umount "$MOUNT_TARGET/.snapshots" 2>/dev/null || true
+umount "$MOUNT_TARGET/home" 2>/dev/null || true
 umount "$MOUNT_TARGET" 2>/dev/null || true
 
 echo -e "\n${GREEN}================================================================${NC}"
-echo -e "${GREEN}    [OK] Veldra Linux 1.1.0 installation completed!             ${NC}"
+echo -e "${GREEN}    [OK] Veldra Linux 1.1.1 installation completed!             ${NC}"
 echo -e "${GREEN}================================================================${NC}"
 echo -e "You can now reboot into your new system (sudo reboot)."
 echo -e "After first boot, run ${CYAN}veldra-hub${NC} (or ${CYAN}vld hub${NC}) to open the Control Center."

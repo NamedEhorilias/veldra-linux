@@ -1,5 +1,5 @@
 #!/bin/bash
-# Veldra Linux 1.0.1 - Btrfs Instant Snapshot Manager (veldra-snap)
+# Veldra Linux 1.1.1 - Btrfs Snapshot & Atomic @ Rollback Manager (veldra-snap)
 set -e
 
 RED="\033[0;31m"
@@ -9,7 +9,8 @@ CYAN="\033[0;36m"
 BOLD="\033[1m"
 NC="\033[0m"
 
-SNAP_DIR="/.snapshots"
+SNAP_DIR="${VELDRA_SNAP_DIR:-/.snapshots}"
+ROOT_MOUNT="${VELDRA_ROOT_MOUNT:-/}"
 MAX_AUTO_SNAPS=10
 
 SUDO=""
@@ -19,23 +20,38 @@ fi
 
 is_btrfs_root() {
     local fstype
-    fstype=$(findmnt -n -o FSTYPE / 2>/dev/null || echo "")
+    fstype=$(findmnt -n -o FSTYPE "$ROOT_MOUNT" 2>/dev/null || echo "")
     [ "$fstype" = "btrfs" ]
 }
 
+get_root_device() {
+    if [ -n "${VELDRA_ROOT_DEV:-}" ]; then
+        echo "$VELDRA_ROOT_DEV"
+    else
+        findmnt -n -o SOURCE "$ROOT_MOUNT" 2>/dev/null | sed 's/\[.*\]//'
+    fi
+}
+
 cmd_status() {
-    echo -e "${BOLD}${CYAN}=== Veldra Snapshot Status ===${NC}"
+    echo -e "${BOLD}${CYAN}=== Veldra Btrfs Snapshot & Rollback Status ===${NC}"
     if is_btrfs_root; then
         local count=0
         if [ -d "$SNAP_DIR" ]; then
             count=$(find "$SNAP_DIR" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | wc -l || echo 0)
         fi
-        echo -e "Root filesystem : ${GREEN}Btrfs (Snapshot-ready)${NC}"
+        local subvol
+        subvol=$(findmnt -n -o OPTIONS "$ROOT_MOUNT" 2>/dev/null | grep -oE 'subvol=[^,]+' || echo "flat")
+        echo -e "Root filesystem : ${GREEN}Btrfs (${subvol})${NC}"
         echo -e "Snapshot store  : ${CYAN}${SNAP_DIR}${NC}"
         echo -e "Total snapshots : ${GREEN}${count}${NC}"
+        if [ -x /etc/grub.d/41_veldra_snapshots ]; then
+            echo -e "GRUB Snapshot   : ${GREEN}Enabled (/etc/grub.d/41_veldra_snapshots)${NC}"
+        else
+            echo -e "GRUB Snapshot   : ${YELLOW}Not installed${NC}"
+        fi
     else
         local fstype
-        fstype=$(findmnt -n -o FSTYPE / 2>/dev/null || echo "unknown")
+        fstype=$(findmnt -n -o FSTYPE "$ROOT_MOUNT" 2>/dev/null || echo "unknown")
         echo -e "Root filesystem : ${YELLOW}${fstype} (Btrfs required for instant CoW snapshots)${NC}"
     fi
 }
@@ -51,16 +67,16 @@ cmd_create() {
     fi
 
     local label="${1:-manual}"
-    # Sanitize label
     label=$(echo "$label" | tr -cd 'a-zA-Z0-9_-')
+    [ -z "$label" ] && label="manual"
     local timestamp
     timestamp=$(date +"%Y-%m-%d_%H-%M-%S")
     local snap_name="${timestamp}_${label}"
     local snap_path="${SNAP_DIR}/${snap_name}"
 
     $SUDO mkdir -p "$SNAP_DIR"
-    echo -e "${CYAN}[veldra-snap] Creating read-only Btrfs snapshot: ${BOLD}${snap_name}${NC}"
-    $SUDO btrfs subvolume snapshot -r / "$snap_path" >/dev/null
+    echo -e "${CYAN}[veldra-snap] Creating read-only Btrfs snapshot of ${ROOT_MOUNT}: ${BOLD}${snap_name}${NC}"
+    $SUDO btrfs subvolume snapshot -r "$ROOT_MOUNT" "$snap_path" >/dev/null
     echo -e "${GREEN}[OK] Snapshot saved at ${snap_path}${NC}"
 
     # Prune old automatic pre-update snapshots if exceeding MAX_AUTO_SNAPS
@@ -89,14 +105,14 @@ cmd_list() {
         echo "No snapshots found. Create one with: veldra-snap create [label]"
         exit 0
     fi
-    printf "%-35s %-20s\n" "SNAPSHOT NAME" "CREATED"
-    printf "%-35s %-20s\n" "-----------------------------------" "--------------------"
+    printf "%-38s %-20s\n" "SNAPSHOT NAME" "CREATED"
+    printf "%-38s %-20s\n" "--------------------------------------" "--------------------"
     for dir in "$SNAP_DIR"/*; do
         if [ -d "$dir" ]; then
             local name created
             name=$(basename "$dir")
             created=$(stat -c '%y' "$dir" 2>/dev/null | cut -d'.' -f1 || echo "unknown")
-            printf "%-35s %-20s\n" "$name" "$created"
+            printf "%-38s %-20s\n" "$name" "$created"
         fi
     done
 }
@@ -108,6 +124,10 @@ cmd_delete() {
         echo "Usage: veldra-snap delete <snapshot_name>"
         exit 1
     fi
+    if [[ "$name" == *"/"* ]] || [[ "$name" == ".." ]]; then
+        echo -e "${RED}[veldra-snap] Error: Invalid snapshot name.${NC}"
+        exit 1
+    fi
     local snap_path="${SNAP_DIR}/${name}"
     if [ ! -d "$snap_path" ]; then
         echo -e "${RED}[veldra-snap] Error: Snapshot '$name' not found in ${SNAP_DIR}.${NC}"
@@ -117,61 +137,81 @@ cmd_delete() {
     echo -e "${GREEN}[OK] Deleted snapshot: ${name}${NC}"
 }
 
+# Proper atomic @ subvolume rollback (preserves @home, /etc/fstab, rootflags=subvol=@, GRUB)
 cmd_restore() {
     local name="$1"
     if ! is_btrfs_root; then
         echo -e "${RED}[veldra-snap] Error: Root filesystem is not Btrfs.${NC}"
         exit 1
     fi
-    if [ -z "$name" ]; then
-        echo -e "${RED}[veldra-snap] Error: Specify snapshot name to restore.${NC}"
+    if [ -z "$name" ] || [[ "$name" == *"/"* ]] || [[ "$name" == ".." ]]; then
+        echo -e "${RED}[veldra-snap] Error: Specify a valid snapshot name to restore.${NC}"
         echo "Usage: veldra-snap restore <snapshot_name>"
         exit 1
     fi
-    local snap_path="${SNAP_DIR}/${name}"
-    if [ ! -d "$snap_path" ]; then
-        echo -e "${RED}[veldra-snap] Error: Snapshot '$name' not found in ${SNAP_DIR}.${NC}"
+
+    local root_dev
+    root_dev=$(get_root_device)
+    if [ -z "$root_dev" ] || [ ! -b "$root_dev" ]; then
+        echo -e "${RED}[veldra-snap] Error: Could not resolve Btrfs root block device (${root_dev}).${NC}"
         exit 1
     fi
 
-    echo -e "${YELLOW}[veldra-snap] WARNING: Preparing rollback to snapshot '${name}'.${NC}"
-    echo -e "${CYAN}-> Step 1: Creating safety snapshot 'pre-rollback' of current state...${NC}"
-    cmd_create "pre-rollback"
+    local top_mnt
+    top_mnt=$(mktemp -d /tmp/veldra-btrfs-top.XXXXXX)
+    trap '$SUDO umount "$top_mnt" 2>/dev/null || true; rmdir "$top_mnt" 2>/dev/null || true' RETURN
 
-    echo -e "${CYAN}-> Step 2: Creating writable restore subvolume from '${name}'...${NC}"
-    local restore_target="${SNAP_DIR}/active-restore-$(date +%Y%m%d%H%M%S)"
-    $SUDO btrfs subvolume snapshot "$snap_path" "$restore_target" >/dev/null
-    local subvol_id
-    subvol_id=$($SUDO btrfs subvolume show "$restore_target" | awk '/Subvolume ID:/ {print $3}')
+    $SUDO mount -o subvolid=5 "$root_dev" "$top_mnt"
 
-    if [ -n "$subvol_id" ]; then
-        echo -e "${CYAN}-> Step 3: Setting default Btrfs subvolume ID to ${subvol_id}...${NC}"
-        $SUDO btrfs subvolume set-default "$subvol_id" /
-        echo -e "${GREEN}[OK] Rollback staged! Reboot your PC now to boot into '${name}'.${NC}"
-    else
-        echo -e "${RED}[veldra-snap] Error: Could not determine subvolume ID.${NC}"
+    if [ ! -d "$top_mnt/@" ] || [ ! -d "$top_mnt/@snapshots/$name" ]; then
+        echo -e "${RED}[veldra-snap] Error: Standard @/@snapshots layout or snapshot '$name' not found on ${root_dev}.${NC}"
+        echo "Ensure Veldra was installed with @, @home, @snapshots subvolumes."
         exit 1
     fi
+
+    local ts
+    ts=$(date +"%Y-%m-%d_%H-%M-%S")
+    local backup_name="${ts}_pre-rollback"
+
+    echo -e "${CYAN}-> [1/3] Preserving current @ subvolume as @snapshots/${backup_name}...${NC}"
+    $SUDO mv "$top_mnt/@" "$top_mnt/@snapshots/${backup_name}"
+
+    echo -e "${CYAN}-> [2/3] Creating writable @ subvolume from @snapshots/${name}...${NC}"
+    if ! $SUDO btrfs subvolume snapshot "$top_mnt/@snapshots/${name}" "$top_mnt/@" >/dev/null; then
+        echo -e "${RED}[!] Snapshot creation failed! Reverting @ back immediately...${NC}"
+        $SUDO mv "$top_mnt/@snapshots/${backup_name}" "$top_mnt/@"
+        exit 1
+    fi
+
+    echo -e "${CYAN}-> [3/3] Verifying /etc/fstab integrity inside restored @...${NC}"
+    if [ ! -f "$top_mnt/@/etc/fstab" ]; then
+        echo -e "${YELLOW}[!] Warning: /etc/fstab not found in restored snapshot.${NC}"
+    fi
+
+    sync
+    echo -e "${GREEN}[OK] Atomic @ rollback completed! @home (user files) was NOT modified.${NC}"
+    echo -e "Backup of previous state saved at: @snapshots/${backup_name}"
+    echo -e "Reboot now to boot cleanly into '${name}' (GRUB/fstab subvol=@ remains valid)."
 }
 
 cmd="${1:-status}"
 shift 1 2>/dev/null || true
 
 case "$cmd" in
-    create|new|c)    cmd_create "$@" ;;
-    list|ls|l)       cmd_list ;;
-    delete|rm|d)     cmd_delete "$@" ;;
+    create|new|c)     cmd_create "$@" ;;
+    list|ls|l)        cmd_list ;;
+    delete|rm|d)      cmd_delete "$@" ;;
     restore|rollback) cmd_restore "$@" ;;
-    status|st|s)     cmd_status ;;
+    status|st|s)      cmd_status ;;
     help|-h|--help|*)
-        echo -e "${BOLD}${CYAN}veldra-snap - Veldra Linux Btrfs Snapshot & Rollback Manager (v1.1.0)${NC}"
+        echo -e "${BOLD}${CYAN}veldra-snap - Veldra Linux Btrfs Snapshot & Atomic Rollback (v1.1.1)${NC}"
         echo "Usage: veldra-snap <command> [args]"
         echo ""
         echo "Commands:"
-        echo "  status             Show Btrfs snapshot readiness and count"
-        echo "  create [label]     Create an instant read-only root snapshot"
+        echo "  status             Show Btrfs subvolume layout, snapshot count & GRUB status"
+        echo "  create [label]     Create an instant read-only snapshot of @"
         echo "  list               List all saved snapshots"
-        echo "  restore <name>     Stage safe Btrfs rollback (auto-saves pre-rollback backup)"
+        echo "  restore <name>     Atomically swap @ to snapshot (preserves @home & GRUB/fstab)"
         echo "  delete <name>      Delete a snapshot by name"
         ;;
 esac

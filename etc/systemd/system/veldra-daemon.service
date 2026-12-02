@@ -4,7 +4,7 @@ After=local-fs.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/veldra-daemon --interval 1500
+ExecStart=/usr/bin/veldra-daemon --interval 3000
 Restart=always
 RestartSec=2
 OOMScoreAdjust=-900

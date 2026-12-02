@@ -68,6 +68,17 @@ set_profile() {
         esac
     fi
 
+    # Coordinate with veldra-daemon so manual user profiles are never overwritten
+    $SUDO mkdir -p /run/veldra-daemon 2>/dev/null || true
+    case "$profile" in
+        performance|perf|max|powersave|eco|low)
+            echo "$profile" | $SUDO tee /run/veldra-daemon/manual_override >/dev/null 2>&1 || true
+            ;;
+        balanced|bal|normal)
+            $SUDO rm -f /run/veldra-daemon/manual_override 2>/dev/null || true
+            ;;
+    esac
+
     echo -e "${GREEN}[OK] Power profile applied (governor: ${target_gov}, EPP: ${target_epp})${NC}"
 }
 

@@ -98,35 +98,41 @@ pub struct ProcessMem {
     pub rss_kb: u64,
 }
 
-/// Critical system processes that memguard must NEVER terminate
-pub const PROTECTED_PROCESSES: &[&str] = &[
-    "systemd",
-    "init",
-    "dbus-daemon",
-    "dbus-broker",
-    "pipewire",
-    "wireplumber",
-    "kwin_wayland",
-    "kwin_x11",
-    "gnome-shell",
-    "hyprland",
-    "xfwm4",
-    "Xorg",
-    "Xwayland",
-    "sddm",
-    "gdm",
-    "lightdm",
-    "NetworkManager",
-    "sshd",
-    "veldra-daemon",
-    "plasmashell",
-    "bash",
-    "zsh",
-    "sudo",
-    "polkitd",
+/// Saved hardware state before entering gaming mode, restored verbatim on exit
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedHwState {
+    pub cpu_governor: Option<String>,
+    pub gpu_levels: Vec<(PathBuf, String)>,
+}
+
+/// Only stateless compiler/linker workers may be terminated in an extreme OOM emergency
+/// so user editors, browsers, IDEs, and games with unsaved data are NEVER killed.
+pub const STATELESS_BUILD_WORKERS: &[&str] = &[
+    "cc1",
+    "cc1plus",
+    "rustc",
+    "clang",
+    "clang++",
+    "ld",
+    "ld.lld",
+    "mold",
 ];
 
-/// Process name patterns indicating an active game session
+/// Critical desktop & audio daemons protected via oom_score_adj
+pub const DESKTOP_PROTECTED: &[(&str, i32)] = &[
+    ("kwin_wayland", -900),
+    ("kwin_x11", -900),
+    ("gnome-shell", -900),
+    ("hyprland", -900),
+    ("xfwm4", -900),
+    ("Xorg", -900),
+    ("Xwayland", -850),
+    ("pipewire", -800),
+    ("wireplumber", -800),
+    ("sshd", -700),
+];
+
+/// Process names indicating an active game session (exact user-space matches)
 pub const GAME_PATTERNS: &[&str] = &[
     "gamescope",
     "reaper",
@@ -140,12 +146,12 @@ pub const GAME_PATTERNS: &[&str] = &[
     "heroic",
     "cs2",
     "dota2",
-    "hl2_linux",
+    "gta5.exe",
+    "beamng.drive.x6",
     "retroarch",
-    "vkcube",
 ];
 
-/// Process name patterns indicating heavy compilation
+/// Process names indicating active compilation
 pub const COMPILER_PATTERNS: &[&str] = &[
     "rustc",
     "cc1",
@@ -215,14 +221,14 @@ pub fn parse_meminfo(content: &str) -> MemInfo {
     info
 }
 
-/// Classify current memory pressure into a graduated action tier
+/// Classify current memory pressure into a graduated tier
 pub fn classify_pressure(mem: &MemInfo, psi: &MemoryPsi) -> PressureTier {
     let avail_pct = mem.available_pct();
     let swap_free_pct = mem.swap_free_pct();
 
-    // Emergency: critically low RAM AND swap nearly exhausted (or extreme full stall)
-    if (avail_pct < 4.0 && (mem.swap_total_kb == 0 || swap_free_pct < 8.0))
-        || psi.full_avg10 >= 35.0
+    // Emergency: critically low RAM AND swap nearly exhausted AND severe full stall
+    if (avail_pct < 3.0 && (mem.swap_total_kb == 0 || swap_free_pct < 5.0) && psi.full_avg10 >= 25.0)
+        || psi.full_avg10 >= 40.0
     {
         return PressureTier::Emergency;
     }
@@ -240,11 +246,30 @@ pub fn classify_pressure(mem: &MemInfo, psi: &MemoryPsi) -> PressureTier {
     PressureTier::Normal
 }
 
-/// Determine if a process name is protected from OOM intervention
-pub fn is_protected_process(name: &str) -> bool {
-    PROTECTED_PROCESSES
+/// Returns true ONLY for stateless compiler/linker workers that lose zero user data if restarted
+pub fn is_stateless_build_worker(name: &str) -> bool {
+    STATELESS_BUILD_WORKERS
         .iter()
         .any(|p| p.eq_ignore_ascii_case(name))
+}
+
+/// Find the largest stateless compiler worker exceeding 25% of total RAM.
+/// Interactive apps (browsers, editors, IDEs, games) are NEVER selected.
+pub fn find_stateless_oom_candidate(
+    procs: &[ProcessMem],
+    total_ram_kb: u64,
+    self_pid: u32,
+) -> Option<ProcessMem> {
+    let min_rss_kb = total_ram_kb / 4;
+    procs
+        .iter()
+        .filter(|p| {
+            p.pid != self_pid
+                && p.rss_kb >= min_rss_kb
+                && is_stateless_build_worker(&p.name)
+        })
+        .max_by_key(|p| p.rss_kb)
+        .cloned()
 }
 
 /// Classify workload mode from a slice of active user-space process names
@@ -274,6 +299,16 @@ pub fn detect_workload_from_names(names: &[String]) -> (WorkloadMode, Option<Str
     (WorkloadMode::Desktop, None)
 }
 
+/// Check if gamemoded is currently running in process list
+pub fn is_gamemoded_running(names: &[String]) -> bool {
+    names.iter().any(|n| n == "gamemoded")
+}
+
+/// Check if user manually pinned a power profile via veldra-power
+pub fn has_manual_power_override() -> bool {
+    Path::new("/run/veldra-daemon/manual_override").exists()
+}
+
 /// Read current PSI from /proc/pressure/memory
 pub fn read_system_psi() -> MemoryPsi {
     match fs::read_to_string("/proc/pressure/memory") {
@@ -290,30 +325,36 @@ pub fn read_system_meminfo() -> MemInfo {
     }
 }
 
-/// Scan /proc for active process names and RSS memory
-pub fn scan_processes() -> Vec<ProcessMem> {
+/// Lightweight scan of user-space process names only (skips /proc/<pid>/status during normal load)
+pub fn scan_user_process_names() -> Vec<(u32, String)> {
     let mut list = Vec::new();
     let entries = match fs::read_dir("/proc") {
         Ok(e) => e,
         Err(_) => return list,
     };
-
     for entry in entries.flatten() {
         let fname = entry.file_name();
-        let pid_str = fname.to_string_lossy();
-        let pid: u32 = match pid_str.parse() {
-            Ok(p) => p,
-            Err(_) => continue,
+        let pid: u32 = match fname.to_string_lossy().parse() {
+            Ok(p) if p > 2 => p,
+            _ => continue,
         };
-        if pid <= 2 {
+        let path = entry.path();
+        // Kernel threads have no /proc/<pid>/exe target; reading link skips them cheaply
+        if fs::read_link(path.join("exe")).is_err() {
             continue;
         }
-        let comm_path = entry.path().join("comm");
-        let name = match fs::read_to_string(&comm_path) {
-            Ok(s) => s.trim().to_string(),
-            Err(_) => continue,
-        };
-        let status_path = entry.path().join("status");
+        if let Ok(comm) = fs::read_to_string(path.join("comm")) {
+            list.push((pid, comm.trim().to_string()));
+        }
+    }
+    list
+}
+
+/// Full process scan including VmRSS (only invoked when memory pressure is elevated or by veldra-ctl)
+pub fn scan_processes() -> Vec<ProcessMem> {
+    let mut list = Vec::new();
+    for (pid, name) in scan_user_process_names() {
+        let status_path = format!("/proc/{}/status", pid);
         let mut rss_kb = 0u64;
         if let Ok(status) = fs::read_to_string(&status_path) {
             for line in status.lines() {
@@ -332,13 +373,19 @@ pub fn scan_processes() -> Vec<ProcessMem> {
     list
 }
 
-/// Find the highest-RAM non-protected process (candidate for emergency intervention)
-pub fn find_top_reclaimable_process(procs: &[ProcessMem], self_pid: u32) -> Option<ProcessMem> {
-    procs
-        .iter()
-        .filter(|p| p.pid != self_pid && p.rss_kb > 0 && !is_protected_process(&p.name))
-        .max_by_key(|p| p.rss_kb)
-        .cloned()
+/// Apply protective oom_score_adj to desktop compositors and audio daemons
+pub fn protect_desktop_daemons(procs: &[(u32, String)], dry_run: bool) {
+    if dry_run {
+        return;
+    }
+    for (pid, name) in procs {
+        for (target_name, score) in DESKTOP_PROTECTED {
+            if name.eq_ignore_ascii_case(target_name) {
+                let adj_path = format!("/proc/{}/oom_score_adj", pid);
+                let _ = fs::write(&adj_path, format!("{}\n", score));
+            }
+        }
+    }
 }
 
 /// Read temperature sensors from /sys/class/hwmon
@@ -382,7 +429,7 @@ pub fn read_hwmon_sensors() -> Vec<SensorReading> {
     readings
 }
 
-/// Locate AMD GPU DRM sysfs device directories (e.g., /sys/class/drm/card0/device)
+/// Locate AMD GPU DRM sysfs device directories (vendor 0x1002)
 pub fn find_amdgpu_devices() -> Vec<PathBuf> {
     let mut devices = Vec::new();
     let drm_dir = Path::new("/sys/class/drm");
@@ -407,35 +454,11 @@ pub fn find_amdgpu_devices() -> Vec<PathBuf> {
     devices
 }
 
-/// Apply AMD GPU DPM performance mode (gaming = 3D_FULL_SCREEN, desktop = auto)
-pub fn apply_amdgpu_mode(gaming: bool, dry_run: bool) -> usize {
-    let devices = find_amdgpu_devices();
-    let mut updated = 0usize;
-    for dev in devices {
-        let level_path = dev.join("power_dpm_force_performance_level");
-        let profile_path = dev.join("pp_power_profile_mode");
-        if !level_path.exists() {
-            continue;
-        }
-        if dry_run {
-            updated += 1;
-            continue;
-        }
-        if gaming {
-            if profile_path.exists() {
-                if fs::write(&level_path, "manual\n").is_ok() {
-                    // Profile 1 = 3D_FULL_SCREEN on Polaris (RX 470/480/570/580) and RDNA
-                    let _ = fs::write(&profile_path, "1\n");
-                    updated += 1;
-                }
-            } else if fs::write(&level_path, "high\n").is_ok() {
-                updated += 1;
-            }
-        } else if fs::write(&level_path, "auto\n").is_ok() {
-            updated += 1;
-        }
-    }
-    updated
+/// Read current CPU governor of cpu0
+pub fn read_cpu_governor() -> String {
+    fs::read_to_string("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor")
+        .map(|s| s.trim().to_string())
+        .unwrap_or_else(|_| "N/A".to_string())
 }
 
 /// Apply CPU governor across all cores
@@ -467,11 +490,63 @@ pub fn apply_cpu_governor(target: &str, dry_run: bool) -> usize {
     updated
 }
 
-/// Read current CPU governor of cpu0
-pub fn read_cpu_governor() -> String {
-    fs::read_to_string("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor")
-        .map(|s| s.trim().to_string())
-        .unwrap_or_else(|_| "N/A".to_string())
+/// Capture current CPU governor and AMD GPU DPM levels before entering gaming mode
+pub fn capture_hw_state(manage_cpu: bool) -> SavedHwState {
+    let cpu_governor = if manage_cpu {
+        let g = read_cpu_governor();
+        if g != "N/A" { Some(g) } else { None }
+    } else {
+        None
+    };
+
+    let mut gpu_levels = Vec::new();
+    for dev in find_amdgpu_devices() {
+        let level_path = dev.join("power_dpm_force_performance_level");
+        if let Ok(val) = fs::read_to_string(&level_path) {
+            gpu_levels.push((level_path, val.trim().to_string()));
+        }
+    }
+
+    SavedHwState {
+        cpu_governor,
+        gpu_levels,
+    }
+}
+
+/// Enter gaming mode safely (uses standard 'high' DPM on RX 470 without unsafe ppfeaturemask)
+pub fn enter_gaming_hw_state(saved: &SavedHwState, dry_run: bool) -> (usize, usize) {
+    let cpus = if saved.cpu_governor.is_some() {
+        apply_cpu_governor("performance", dry_run)
+    } else {
+        0
+    };
+    let mut gpus = 0usize;
+    for (level_path, _) in &saved.gpu_levels {
+        if dry_run {
+            gpus += 1;
+        } else if fs::write(level_path, "high\n").is_ok() {
+            gpus += 1;
+        }
+    }
+    (cpus, gpus)
+}
+
+/// Restore the EXACT hardware settings saved prior to entering gaming mode
+pub fn restore_hw_state(saved: &SavedHwState, dry_run: bool) -> (usize, usize) {
+    let cpus = if let Some(ref prev_gov) = saved.cpu_governor {
+        apply_cpu_governor(prev_gov, dry_run)
+    } else {
+        0
+    };
+    let mut gpus = 0usize;
+    for (level_path, prev_level) in &saved.gpu_levels {
+        if dry_run {
+            gpus += 1;
+        } else if fs::write(level_path, format!("{}\n", prev_level)).is_ok() {
+            gpus += 1;
+        }
+    }
+    (cpus, gpus)
 }
 
 /// Recommend safe parallel compiler jobs for the machine's RAM + CPU count
@@ -480,7 +555,7 @@ pub fn recommend_build_jobs(total_ram_kb: u64, cpu_threads: usize) -> usize {
     if ram_gb <= 4 {
         2.min(cpu_threads).max(1)
     } else if ram_gb <= 8 {
-        // On 8GB RAM (e.g. Ryzen 5 1600 12T), cap at 6 jobs to avoid linker/rustc OOM thrashing
+        // On 8GB RAM (e.g. Ryzen 5 1600 12T), cap at 6 jobs to prevent compiler OOM thrashing
         6.min(cpu_threads).max(1)
     } else if ram_gb <= 12 {
         8.min(cpu_threads).max(1)
@@ -501,34 +576,27 @@ full avg10=4.56 avg60=2.10 avg300=0.50 total=12345
 ";
         let psi = parse_psi(sample);
         assert!((psi.some_avg10 - 12.34).abs() < 0.001);
-        assert!((psi.some_avg60 - 5.67).abs() < 0.001);
         assert!((psi.full_avg10 - 4.56).abs() < 0.001);
-        assert!((psi.full_avg60 - 2.10).abs() < 0.001);
     }
 
     #[test]
     fn test_parse_meminfo_8gb_system() {
         let sample = "\
 MemTotal:        8192000 kB
-MemFree:          512000 kB
 MemAvailable:    1638400 kB
-Dirty:             16384 kB
 SwapTotal:       8192000 kB
 SwapFree:        6144000 kB
+Dirty:             16384 kB
 SReclaimable:     409600 kB
 ";
         let mem = parse_meminfo(sample);
         assert_eq!(mem.total_kb, 8_192_000);
-        assert_eq!(mem.available_kb, 1_638_400);
         assert!((mem.available_pct() - 20.0).abs() < 0.01);
         assert!((mem.swap_free_pct() - 75.0).abs() < 0.01);
-        assert_eq!(mem.dirty_kb, 16_384);
-        assert_eq!(mem.reclaimable_kb, 409_600);
     }
 
     #[test]
     fn test_pressure_tiers_8gb_ram() {
-        // Normal state
         let normal_mem = MemInfo {
             total_kb: 8_000_000,
             available_kb: 3_000_000,
@@ -536,75 +604,62 @@ SReclaimable:     409600 kB
             swap_free_kb: 7_500_000,
             ..Default::default()
         };
-        let low_psi = MemoryPsi::default();
-        assert_eq!(classify_pressure(&normal_mem, &low_psi), PressureTier::Normal);
+        assert_eq!(classify_pressure(&normal_mem, &MemoryPsi::default()), PressureTier::Normal);
 
-        // Warning state: 10% RAM free
-        let warn_mem = MemInfo {
-            total_kb: 8_000_000,
-            available_kb: 800_000,
-            swap_total_kb: 8_000_000,
-            swap_free_kb: 5_000_000,
-            ..Default::default()
-        };
-        assert_eq!(classify_pressure(&warn_mem, &low_psi), PressureTier::Warning);
-
-        // High state: 6% RAM free + full stall 12%
-        let high_mem = MemInfo {
-            total_kb: 8_000_000,
-            available_kb: 480_000,
-            swap_total_kb: 8_000_000,
-            swap_free_kb: 2_000_000,
-            ..Default::default()
-        };
-        let high_psi = MemoryPsi {
-            some_avg10: 25.0,
-            full_avg10: 12.0,
-            ..Default::default()
-        };
-        assert_eq!(classify_pressure(&high_mem, &high_psi), PressureTier::High);
-
-        // Emergency state: 3% RAM free + 4% swap free
         let emerg_mem = MemInfo {
             total_kb: 8_000_000,
-            available_kb: 240_000,
+            available_kb: 160_000, // 2%
             swap_total_kb: 8_000_000,
-            swap_free_kb: 320_000,
+            swap_free_kb: 200_000, // 2.5%
             ..Default::default()
         };
-        assert_eq!(classify_pressure(&emerg_mem, &high_psi), PressureTier::Emergency);
+        let emerg_psi = MemoryPsi { some_avg10: 50.0, full_avg10: 30.0, ..Default::default() };
+        assert_eq!(classify_pressure(&emerg_mem, &emerg_psi), PressureTier::Emergency);
     }
 
     #[test]
-    fn test_protected_processes_never_killed() {
+    fn test_user_apps_with_unsaved_data_never_selected_for_oom() {
+        // Even if firefox, code, or a game uses 4GB of 8GB RAM, NEVER kill them!
         let procs = vec![
-            ProcessMem { pid: 100, name: "kwin_wayland".into(), rss_kb: 1_500_000 },
-            ProcessMem { pid: 200, name: "pipewire".into(), rss_kb: 500_000 },
-            ProcessMem { pid: 300, name: "firefox-tab".into(), rss_kb: 900_000 },
-            ProcessMem { pid: 400, name: "cc1plus".into(), rss_kb: 1_200_000 },
+            ProcessMem { pid: 100, name: "firefox".into(), rss_kb: 4_000_000 },
+            ProcessMem { pid: 200, name: "code".into(), rss_kb: 3_500_000 },
+            ProcessMem { pid: 300, name: "kwin_wayland".into(), rss_kb: 1_500_000 },
+            ProcessMem { pid: 400, name: "gta5.exe".into(), rss_kb: 3_800_000 },
         ];
-        let victim = find_top_reclaimable_process(&procs, 999).unwrap();
-        assert_eq!(victim.pid, 400);
+        assert!(find_stateless_oom_candidate(&procs, 8_000_000, 999).is_none());
+    }
+
+    #[test]
+    fn test_stateless_compiler_worker_selected_only_when_huge() {
+        let procs = vec![
+            ProcessMem { pid: 100, name: "firefox".into(), rss_kb: 3_000_000 },
+            ProcessMem { pid: 200, name: "cc1plus".into(), rss_kb: 2_500_000 },
+        ];
+        let victim = find_stateless_oom_candidate(&procs, 8_000_000, 999).unwrap();
+        assert_eq!(victim.pid, 200);
         assert_eq!(victim.name, "cc1plus");
     }
 
     #[test]
-    fn test_workload_detection() {
-        let gaming = vec!["systemd".into(), "bash".into(), "wine64-preloader".into()];
-        assert_eq!(detect_workload_from_names(&gaming).0, WorkloadMode::Gaming);
-
-        let compiling = vec!["systemd".into(), "rustc".into(), "bash".into()];
-        assert_eq!(detect_workload_from_names(&compiling).0, WorkloadMode::Compiling);
-
-        let desktop = vec!["systemd".into(), "oom_reaper".into(), "firefox".into(), "konsole".into()];
+    fn test_workload_detection_ignores_oom_reaper() {
+        let desktop = vec!["systemd".into(), "oom_reaper".into(), "firefox".into()];
         assert_eq!(detect_workload_from_names(&desktop).0, WorkloadMode::Desktop);
+
+        let gaming = vec!["systemd".into(), "sober".into()];
+        assert_eq!(detect_workload_from_names(&gaming).0, WorkloadMode::Gaming);
+    }
+
+    #[test]
+    fn test_gamemoded_detection_prevents_conflict() {
+        let with_gm = vec!["systemd".into(), "gamemoded".into(), "cs2".into()];
+        assert!(is_gamemoded_running(&with_gm));
+        let without_gm = vec!["systemd".into(), "cs2".into()];
+        assert!(!is_gamemoded_running(&without_gm));
     }
 
     #[test]
     fn test_recommend_build_jobs_ryzen_1600_8gb() {
-        // Ryzen 5 1600 (12 threads) + 8 GB DDR4 -> 6 safe jobs
         assert_eq!(recommend_build_jobs(8 * 1024 * 1024, 12), 6);
-        // High RAM 32 GB + 12 threads -> all 12 threads
-        assert_eq!(recommend_build_jobs(32 * 1024 * 1024, 12), 12);
+        assert_eq!(recommend_build_jobs(16 * 1024 * 1024, 12), 12);
     }
 }

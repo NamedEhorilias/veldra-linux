@@ -18,46 +18,56 @@ fi
 cmd_check() {
     echo -e "${BOLD}${CYAN}=== Veldra AIC8800D80 Wi-Fi 6 Diagnostics ===${NC}\n"
 
-    # 1. USB hardware probe
-    echo -n "[1/4] AIC8800 USB Adapter: "
+    # 1. USB hardware probe (1111:1111 -> a69c:8d80 -> a69c:8d81)
+    echo -n "[1/5] AIC8800 USB Adapter: "
     if command -v lsusb >/dev/null 2>&1; then
         local usb_line
-        usb_line=$(lsusb | grep -i "a69c:" || true)
-        if echo "$usb_line" | grep -qiE "a69c:(8d80|88dc|88dd)"; then
-            echo -e "${GREEN}Detected in Wi-Fi mode (${usb_line})${NC}"
-        elif echo "$usb_line" | grep -qiE "a69c:(5721|5723|5724)"; then
-            echo -e "${YELLOW}Detected in CD-ROM mode - needs usb_modeswitch (${usb_line})${NC}"
+        usb_line=$(lsusb | grep -iE "a69c:|1111:1111" || true)
+        if echo "$usb_line" | grep -qiE "a69c:(8d81|88dc|88dd)"; then
+            echo -e "${GREEN}Operational Wi-Fi 6 mode (${usb_line})${NC}"
+        elif echo "$usb_line" | grep -qi "a69c:8d80"; then
+            echo -e "${YELLOW}Firmware upload mode a69c:8d80 - needs aic_load_fw (${usb_line})${NC}"
+        elif echo "$usb_line" | grep -qiE "1111:1111|a69c:572"; then
+            echo -e "${YELLOW}Initial storage mode - needs usb_modeswitch (${usb_line})${NC}"
         else
-            echo -e "${YELLOW}Not currently plugged in (USB vendor a69c not found)${NC}"
+            echo -e "${YELLOW}Not currently plugged in (USB 1111:1111 or a69c:* not found)${NC}"
         fi
     else
         echo -e "${YELLOW}usbutils (lsusb) not installed${NC}"
     fi
 
-    # 2. udev mode-switch rule
-    echo -n "[2/4] USB Mode-Switch udev Rule: "
-    if [ -f /etc/udev/rules.d/99-veldra-aic8800.rules ]; then
-        echo -e "${GREEN}Installed (/etc/udev/rules.d/99-veldra-aic8800.rules)${NC}"
+    # 2. udev mode-switch rule & 1111:1111 config
+    echo -n "[2/5] USB Mode-Switch Rule & 1111:1111 Config: "
+    if [ -f /etc/udev/rules.d/99-veldra-aic8800.rules ] && [ -f /etc/usb_modeswitch.d/1111:1111 ]; then
+        echo -e "${GREEN}Installed (1111:1111 -> a69c:8d80 ready)${NC}"
     else
-        echo -e "${YELLOW}Missing${NC}"
+        echo -e "${YELLOW}Incomplete (missing udev rule or /etc/usb_modeswitch.d/1111:1111)${NC}"
     fi
 
-    # 3. Kernel module
-    echo -n "[3/4] Kernel Driver (aic8800_fdrv): "
+    # 3. Kernel modules (aic_load_fw + aic8800_fdrv)
+    echo -n "[3/5] Kernel Modules (aic_load_fw + aic8800_fdrv): "
     if lsmod 2>/dev/null | grep -q "aic8800_fdrv"; then
         echo -e "${GREEN}Loaded and active${NC}"
-    elif modinfo aic8800_fdrv >/dev/null 2>&1; then
-        echo -e "${YELLOW}Installed (not loaded)${NC}"
+    elif modinfo aic8800_fdrv >/dev/null 2>&1 && modinfo aic_load_fw >/dev/null 2>&1; then
+        echo -e "${YELLOW}Installed for current kernel $(uname -r) (not yet loaded)${NC}"
     else
-        echo -e "${YELLOW}Not installed (run 'veldra-wifi-aic8800 install')${NC}"
+        echo -e "${YELLOW}Not installed for kernel $(uname -r) (run 'veldra-wifi-aic8800 install')${NC}"
     fi
 
     # 4. Firmware files
-    echo -n "[4/4] Firmware (/lib/firmware/aic8800D80): "
-    if [ -d /lib/firmware/aic8800D80 ] || [ -d /usr/lib/firmware/aic8800D80 ]; then
+    echo -n "[4/5] Firmware (/usr/lib/firmware/aic8800*): "
+    if [ -d /usr/lib/firmware/aic8800D80 ] || [ -d /lib/firmware/aic8800D80 ]; then
         echo -e "${GREEN}Present${NC}"
     else
         echo -e "${YELLOW}Not installed${NC}"
+    fi
+
+    # 5. usb_modeswitch binary
+    echo -n "[5/5] usb_modeswitch Binary: "
+    if command -v usb_modeswitch >/dev/null 2>&1 || [ -x /usr/sbin/usb_modeswitch ]; then
+        echo -e "${GREEN}Available${NC}"
+    else
+        echo -e "${RED}Missing (required to switch 1111:1111 -> a69c:8d80)${NC}"
     fi
 }
 

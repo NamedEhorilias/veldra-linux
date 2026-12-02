@@ -70,7 +70,7 @@ sudo cp "$HOST_KERNEL" "${ROOTFS}/boot/vmlinuz-${KERNEL_VERSION}"
 sudo chmod 644 "${ROOTFS}/boot/vmlinuz-${KERNEL_VERSION}"
 sudo ln -sf "vmlinuz-${KERNEL_VERSION}" "${ROOTFS}/boot/vmlinuz"
 
-# Copy kernel modules
+# Copy kernel modules (including out-of-tree extra/ such as aic8800_fdrv + aic_load_fw)
 if [ ! -d "${ROOTFS}/lib/modules/${KERNEL_VERSION}" ]; then
     info "  Copying kernel modules (~400MB)..."
     sudo mkdir -p "${ROOTFS}/lib/modules/"
@@ -78,6 +78,14 @@ if [ ! -d "${ROOTFS}/lib/modules/${KERNEL_VERSION}" ]; then
     ok "  Kernel modules copied"
 else
     ok "  Kernel modules already present"
+fi
+
+# Verify AIC8800D80 Wi-Fi 6 modules + firmware + usb_modeswitch are present offline in Live ISO
+if [ -d "${HOST_MODULES}/extra" ]; then
+    sudo mkdir -p "${ROOTFS}/lib/modules/${KERNEL_VERSION}/extra"
+    sudo cp -a "${HOST_MODULES}/extra"/aic* "${ROOTFS}/lib/modules/${KERNEL_VERSION}/extra/" 2>/dev/null || true
+    sudo depmod -b "${ROOTFS}" "${KERNEL_VERSION}" 2>/dev/null || true
+    ok "  AIC8800D80 kernel modules & depmod index verified in Live ISO"
 fi
 
 ok "Kernel ${KERNEL_VERSION} installed in rootfs"

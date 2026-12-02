@@ -1,0 +1,63 @@
+#!/bin/sh
+# Veldra Linux 1.1.1 - GRUB Bootable Btrfs Snapshots Submenu Generator
+# Placed at /etc/grub.d/41_veldra_snapshots (executable)
+set -e
+
+SNAP_DIR="/.snapshots"
+
+# Only generate snapshot menu if root is Btrfs and snapshots exist
+FSTYPE=$(findmnt -n -o FSTYPE / 2>/dev/null || echo "")
+if [ "$FSTYPE" != "btrfs" ] || [ ! -d "$SNAP_DIR" ]; then
+    exit 0
+fi
+
+SNAPS=$(find "$SNAP_DIR" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | sort -r)
+if [ -z "$SNAPS" ]; then
+    exit 0
+fi
+
+ROOT_DEV=$(findmnt -n -o SOURCE / | sed 's/\[.*\]//')
+ROOT_UUID=$(blkid -s UUID -o value "$ROOT_DEV" 2>/dev/null || echo "")
+if [ -z "$ROOT_UUID" ]; then
+    exit 0
+fi
+
+# Read base kernel args from /etc/default/grub
+BASE_CMDLINE="quiet splash"
+if [ -f /etc/default/grub ]; then
+    # shellcheck disable=SC1091
+    . /etc/default/grub
+    if [ -n "${GRUB_CMDLINE_LINUX_DEFAULT:-}" ]; then
+        BASE_CMDLINE="$GRUB_CMDLINE_LINUX_DEFAULT"
+    fi
+fi
+
+echo "submenu 'Veldra Linux - Btrfs Snapshots' {"
+for snap_path in $SNAPS; do
+    snap_name=$(basename "$snap_path")
+    # Locate kernel and matching initramfs inside snapshot /boot
+    kernel_path=$(find "$snap_path/boot" -maxdepth 1 -name "vmlinuz-*" 2>/dev/null | sort -r | head -n 1 || true)
+    if [ -z "$kernel_path" ]; then
+        continue
+    fi
+    kernel_file=$(basename "$kernel_path")
+    kernel_suffix=${kernel_file#vmlinuz-}
+    initrd_file=""
+    if [ -f "$snap_path/boot/initramfs-${kernel_suffix}.img" ]; then
+        initrd_file="initramfs-${kernel_suffix}.img"
+    elif [ -f "$snap_path/boot/initrd.img-${kernel_suffix}" ]; then
+        initrd_file="initrd.img-${kernel_suffix}"
+    fi
+    if [ -z "$initrd_file" ]; then
+        continue
+    fi
+
+    cat << ENTRY_EOF
+    menuentry 'Snapshot: ${snap_name} (${kernel_suffix})' {
+        search --no-floppy --fs-uuid --set=root ${ROOT_UUID}
+        linux /@snapshots/${snap_name}/boot/${kernel_file} root=UUID=${ROOT_UUID} rootflags=subvol=@snapshots/${snap_name} ro ${BASE_CMDLINE}
+        initrd /@snapshots/${snap_name}/boot/${initrd_file}
+    }
+ENTRY_EOF
+done
+echo "}"

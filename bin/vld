@@ -49,7 +49,7 @@ enable_multilib_and_speed() {
 ensure_flatpak() {
     if ! command -v flatpak >/dev/null 2>&1; then
         echo -e "${CYAN}[vld] Installing Flatpak support...${NC}"
-        $SUDO pacman -S --needed --noconfirm --overwrite="*" flatpak
+        $SUDO pacman -S --needed --noconfirm flatpak
     fi
     if ! flatpak remotes 2>/dev/null | grep -q "flathub"; then
         echo -e "${CYAN}[vld] Adding Flathub repository...${NC}"
@@ -111,7 +111,7 @@ cmd_install() {
 
     if [ ${#packages_pacman[@]} -gt 0 ]; then
         echo -e "${BOLD}[vld]${NC} Installing via native repositories: ${CYAN}${packages_pacman[*]}${NC}"
-        $SUDO pacman -S --needed --noconfirm --overwrite="*" "${packages_pacman[@]}"
+        $SUDO pacman -S --needed --noconfirm "${packages_pacman[@]}"
     fi
 
     if [ ${#packages_flatpak[@]} -gt 0 ]; then
@@ -294,7 +294,7 @@ cmd_drivers() {
     pkgs+=(linux-firmware)
 
     echo -e "\n${BOLD}[vld]${NC} Installing detected drivers and firmware..."
-    $SUDO pacman -S --needed --noconfirm --overwrite="*" "${pkgs[@]}"
+    $SUDO pacman -S --needed --noconfirm "${pkgs[@]}"
 
     # Enable Bluetooth & fstrim
     $SUDO systemctl enable --now bluetooth.service 2>/dev/null || true
@@ -318,7 +318,7 @@ cmd_gaming() {
     enable_multilib_and_speed
 
     echo -e "${CYAN}-> Installing Steam, GameMode, MangoHud, Gamescope, Wine Staging, and Vulkan loaders...${NC}"
-    $SUDO pacman -S --needed --noconfirm --overwrite="*" \
+    $SUDO pacman -S --needed --noconfirm \
         steam gamemode lib32-gamemode mangohud lib32-mangohud \
         gamescope vulkan-icd-loader lib32-vulkan-icd-loader \
         wine-staging winetricks giflib lib32-giflib gnutls lib32-gnutls \
@@ -465,7 +465,7 @@ cmd_dev() {
     enable_multilib_and_speed
 
     echo -e "${CYAN}-> Installing fast modern compiler & dev tools (clang, mold, lld, cmake, ninja, rustup, python, neovim, tmux, ripgrep, fd, bat, fzf, docker)...${NC}"
-    $SUDO pacman -S --needed --noconfirm --overwrite="*" \
+    $SUDO pacman -S --needed --noconfirm \
         base-devel git clang lld mold cmake ninja rustup python python-pip \
         neovim tmux ripgrep fd bat fzf docker
 
