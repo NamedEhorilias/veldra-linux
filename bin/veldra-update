@@ -1,5 +1,5 @@
 #!/bin/bash
-# Veldra Linux System Updater (Release 0.2.0)
+# Veldra Linux System Updater (Release 1.0.1)
 set -e
 
 BOLD="\033[1m"
@@ -9,11 +9,16 @@ YELLOW="\033[1;33m"
 RED="\033[0;31m"
 NC="\033[0m"
 
-echo -e "${BOLD}${CYAN}=== Veldra Linux System Updater (v0.2.0) ===${NC}\n"
+echo -e "${BOLD}${CYAN}=== Veldra Linux System Updater (v1.0.1) ===${NC}\n"
 
 if [ "$EUID" -ne 0 ]; then
     echo -e "${RED}Error: Run updater with root privileges:${NC} sudo veldra-update"
     exit 1
+fi
+
+# Take automatic pre-update Btrfs snapshot if root is Btrfs
+if command -v veldra-snap >/dev/null 2>&1; then
+    veldra-snap create pre-update 2>/dev/null || true
 fi
 
 # Check and auto-clean stale database locks
@@ -55,8 +60,8 @@ trap "rm -rf $TEMP_DIR" EXIT
 
 REPO_URL="https://github.com/NamedEhorilias/veldra-linux.git"
 if git clone --depth 1 "$REPO_URL" "$TEMP_DIR/repo" 2>/dev/null; then
-    # Update core Veldra CLI utilities
-    for tool in vld veldra-install veldra-update veldra-update-notify; do
+    # Update all core Veldra CLI utilities
+    for tool in vld veldra-install veldra-update veldra-update-notify veldra-hub veldra-snap veldra-power veldra-shield veldra-mirrors; do
         if [ -f "$TEMP_DIR/repo/bin/$tool" ]; then
             cp "$TEMP_DIR/repo/bin/$tool" "/usr/bin/$tool"
             chmod +x "/usr/bin/$tool"
@@ -160,7 +165,7 @@ PLY_EOF
     if [ -f "$TEMP_DIR/repo/version" ]; then
         cp "$TEMP_DIR/repo/version" /etc/veldra-version
     fi
-    echo -e "${GREEN}[OK] Veldra 0.2.0 components, vld v3.0, tuning, and BGRT splash synchronized.${NC}"
+    echo -e "${GREEN}[OK] Veldra 1.0.1 components, vld v4.0, Hub, Snap, Power, Shield, and BGRT splash synchronized.${NC}"
 else
     echo -e "${YELLOW}[!] Failed to reach repository, skipping script synchronization.${NC}"
 fi

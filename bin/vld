@@ -1,7 +1,7 @@
 #!/bin/bash
-# Veldra Linux Package Manager (vld CLI v3.0 - Release 0.2.0)
+# Veldra Linux Package Manager (vld CLI v4.0 - Release 1.0.1)
 # Designed for Veldra Linux: fast, unified native + Flathub management,
-# automatic hardware driver setup, gaming stack, and self-healing diagnostics.
+# automatic hardware driver setup, gaming stack, snapshots, power, shield, and self-healing diagnostics.
 
 set -e
 
@@ -459,6 +459,36 @@ cmd_doctor() {
     fi
 }
 
+cmd_benchmark() {
+    echo -e "${BOLD}${CYAN}=== Veldra Quick PC Benchmark ===${NC}\n"
+
+    # 1. CPU quick SHA-256 throughput test
+    echo -n "[1/3] CPU Single-Thread Crypto (SHA-256 128MB): "
+    local t_start t_end cpu_sec
+    t_start=$(date +%s%N)
+    dd if=/dev/zero bs=1M count=128 status=none | sha256sum >/dev/null
+    t_end=$(date +%s%N)
+    cpu_sec=$(awk -v s="$t_start" -v e="$t_end" 'BEGIN {printf "%.2f s (%.0f MB/s)", (e-s)/1e9, 128/((e-s)/1e9)}')
+    echo -e "${GREEN}${cpu_sec}${NC}"
+
+    # 2. Disk sequential write test (256MB in /tmp)
+    echo -n "[2/3] Storage Write Throughput (256MB sync): "
+    local test_file="/tmp/.veldra_bench_$$"
+    local disk_speed
+    disk_speed=$(dd if=/dev/zero of="$test_file" bs=1M count=256 conv=fdatasync 2>&1 | awk -F',' '/copied/ {print $NF}' | xargs || echo "N/A")
+    rm -f "$test_file"
+    echo -e "${GREEN}${disk_speed}${NC}"
+
+    # 3. Network latency & TCP congestion control
+    echo -n "[3/3] Network Latency (1.1.1.1): "
+    local ping_ms tcp_cc
+    tcp_cc=$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || echo "unknown")
+    ping_ms=$(ping -c 3 -q 1.1.1.1 2>/dev/null | awk -F'/' '/rtt|round-trip/ {print $5 " ms"}' || echo "offline")
+    echo -e "${GREEN}${ping_ms} (TCP: ${tcp_cc})${NC}"
+
+    echo -e "\n${GREEN}[OK] Benchmark complete!${NC}"
+}
+
 cmd_update() {
     check_db_lock
     if command -v veldra-update >/dev/null 2>&1; then
@@ -503,23 +533,49 @@ case "$cmd" in
     doctor|check)
         cmd_doctor "$@"
         ;;
+    hub|control|ui)
+        exec veldra-hub "$@"
+        ;;
+    snap|snapshot|snapshots)
+        exec veldra-snap "$@"
+        ;;
+    power|profile)
+        exec veldra-power "$@"
+        ;;
+    shield|security|firewall)
+        exec veldra-shield "$@"
+        ;;
+    mirrors|mirror)
+        exec veldra-mirrors "$@"
+        ;;
+    benchmark|bench)
+        cmd_benchmark
+        ;;
     update|upgrade|up|u)
         cmd_update
         ;;
     help|--help|-h|*)
-        echo -e "${BOLD}${CYAN}vld - Veldra Linux Package Manager CLI (v0.2.0)${NC}"
+        echo -e "${BOLD}${CYAN}vld - Veldra Linux System & Package Manager CLI (v1.0.1)${NC}"
         echo "Usage: vld <command> [arguments]"
         echo ""
-        echo "Commands:"
+        echo "Package Commands:"
         echo "  install <pkg...>   Smart install (native repositories + Flathub + app aliases)"
         echo "  remove  <pkg...>   Cleanly remove native packages or Flatpak applications"
         echo "  search  <query>    Search both native packages and Flathub apps"
         echo "  info    <pkg>      Show detailed information about a package"
         echo "  list [native|apps] List installed native packages and Flathub apps"
-        echo "  update             Full system + Flatpak update (runs veldra-update)"
+        echo "  update             Full system + Flatpak update with auto Btrfs snapshot"
         echo "  clean              Remove orphans, clean caches, vacuum logs and unused runtimes"
+        echo ""
+        echo "System & Hardware Commands:"
+        echo "  hub                Open the interactive Veldra System Control Center"
         echo "  drivers            Auto-detect CPU/GPU/Audio and install optimal drivers"
         echo "  gaming             Install complete gaming stack (Steam, GameMode, MangoHud, Wine)"
+        echo "  power [profile]    Switch CPU profile (performance / balanced / powersave)"
+        echo "  snap [cmd]         Manage instant Btrfs system snapshots (create / list / delete)"
+        echo "  shield [cmd]       Configure UFW firewall, DNS-over-TLS, and kernel hardening"
+        echo "  mirrors            Benchmark and select fastest HTTPS download mirrors"
+        echo "  benchmark          Run quick CPU, Storage, and Network latency benchmark"
         echo "  doctor [--fix]     Run 8-point system health check (use --fix to auto-repair)"
         echo "  help               Show this help message"
         ;;

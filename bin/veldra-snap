@@ -1,0 +1,138 @@
+#!/bin/bash
+# Veldra Linux 1.0.1 - Btrfs Instant Snapshot Manager (veldra-snap)
+set -e
+
+RED="\033[0;31m"
+GREEN="\033[0;32m"
+YELLOW="\033[1;33m"
+CYAN="\033[0;36m"
+BOLD="\033[1m"
+NC="\033[0m"
+
+SNAP_DIR="/.snapshots"
+MAX_AUTO_SNAPS=10
+
+SUDO=""
+if [ "$EUID" -ne 0 ]; then
+    SUDO="sudo"
+fi
+
+is_btrfs_root() {
+    local fstype
+    fstype=$(findmnt -n -o FSTYPE / 2>/dev/null || echo "")
+    [ "$fstype" = "btrfs" ]
+}
+
+cmd_status() {
+    echo -e "${BOLD}${CYAN}=== Veldra Snapshot Status ===${NC}"
+    if is_btrfs_root; then
+        local count=0
+        if [ -d "$SNAP_DIR" ]; then
+            count=$(find "$SNAP_DIR" -maxdepth 1 -mindepth 1 -type d 2>/dev/null | wc -l || echo 0)
+        fi
+        echo -e "Root filesystem : ${GREEN}Btrfs (Snapshot-ready)${NC}"
+        echo -e "Snapshot store  : ${CYAN}${SNAP_DIR}${NC}"
+        echo -e "Total snapshots : ${GREEN}${count}${NC}"
+    else
+        local fstype
+        fstype=$(findmnt -n -o FSTYPE / 2>/dev/null || echo "unknown")
+        echo -e "Root filesystem : ${YELLOW}${fstype} (Btrfs required for instant CoW snapshots)${NC}"
+    fi
+}
+
+cmd_create() {
+    if ! is_btrfs_root; then
+        echo -e "${YELLOW}[veldra-snap] Root filesystem is not Btrfs. Skipping snapshot.${NC}"
+        exit 0
+    fi
+    if ! command -v btrfs >/dev/null 2>&1; then
+        echo -e "${RED}[veldra-snap] Error: btrfs-progs is not installed.${NC}"
+        exit 1
+    fi
+
+    local label="${1:-manual}"
+    # Sanitize label
+    label=$(echo "$label" | tr -cd 'a-zA-Z0-9_-')
+    local timestamp
+    timestamp=$(date +"%Y-%m-%d_%H-%M-%S")
+    local snap_name="${timestamp}_${label}"
+    local snap_path="${SNAP_DIR}/${snap_name}"
+
+    $SUDO mkdir -p "$SNAP_DIR"
+    echo -e "${CYAN}[veldra-snap] Creating read-only Btrfs snapshot: ${BOLD}${snap_name}${NC}"
+    $SUDO btrfs subvolume snapshot -r / "$snap_path" >/dev/null
+    echo -e "${GREEN}[OK] Snapshot saved at ${snap_path}${NC}"
+
+    # Prune old automatic pre-update snapshots if exceeding MAX_AUTO_SNAPS
+    if [ "$label" = "pre-update" ]; then
+        local auto_snaps
+        auto_snaps=$(find "$SNAP_DIR" -maxdepth 1 -mindepth 1 -type d -name "*_pre-update" 2>/dev/null | sort)
+        local count
+        count=$(echo "$auto_snaps" | grep -c . || true)
+        if [ "$count" -gt "$MAX_AUTO_SNAPS" ]; then
+            local to_delete=$((count - MAX_AUTO_SNAPS))
+            echo "$auto_snaps" | head -n "$to_delete" | while read -r old_snap; do
+                echo -e "${YELLOW}[veldra-snap] Pruning old snapshot: $(basename "$old_snap")${NC}"
+                $SUDO btrfs subvolume delete "$old_snap" >/dev/null 2>&1 || true
+            done
+        fi
+    fi
+}
+
+cmd_list() {
+    echo -e "${BOLD}${CYAN}=== Veldra Btrfs Snapshots ===${NC}"
+    if ! is_btrfs_root; then
+        echo -e "${YELLOW}Root filesystem is not Btrfs.${NC}"
+        exit 0
+    fi
+    if [ ! -d "$SNAP_DIR" ] || [ -z "$(ls -A "$SNAP_DIR" 2>/dev/null)" ]; then
+        echo "No snapshots found. Create one with: veldra-snap create [label]"
+        exit 0
+    fi
+    printf "%-35s %-20s\n" "SNAPSHOT NAME" "CREATED"
+    printf "%-35s %-20s\n" "-----------------------------------" "--------------------"
+    for dir in "$SNAP_DIR"/*; do
+        if [ -d "$dir" ]; then
+            local name created
+            name=$(basename "$dir")
+            created=$(stat -c '%y' "$dir" 2>/dev/null | cut -d'.' -f1 || echo "unknown")
+            printf "%-35s %-20s\n" "$name" "$created"
+        fi
+    done
+}
+
+cmd_delete() {
+    local name="$1"
+    if [ -z "$name" ]; then
+        echo -e "${RED}[veldra-snap] Error: Specify snapshot name.${NC}"
+        echo "Usage: veldra-snap delete <snapshot_name>"
+        exit 1
+    fi
+    local snap_path="${SNAP_DIR}/${name}"
+    if [ ! -d "$snap_path" ]; then
+        echo -e "${RED}[veldra-snap] Error: Snapshot '$name' not found in ${SNAP_DIR}.${NC}"
+        exit 1
+    fi
+    $SUDO btrfs subvolume delete "$snap_path"
+    echo -e "${GREEN}[OK] Deleted snapshot: ${name}${NC}"
+}
+
+cmd="${1:-status}"
+shift 1 2>/dev/null || true
+
+case "$cmd" in
+    create|new|c)  cmd_create "$@" ;;
+    list|ls|l)     cmd_list ;;
+    delete|rm|d)   cmd_delete "$@" ;;
+    status|st|s)   cmd_status ;;
+    help|-h|--help|*)
+        echo -e "${BOLD}${CYAN}veldra-snap - Veldra Linux Btrfs Snapshot Manager (v1.0.1)${NC}"
+        echo "Usage: veldra-snap <command> [args]"
+        echo ""
+        echo "Commands:"
+        echo "  status             Show Btrfs snapshot readiness and count"
+        echo "  create [label]     Create an instant read-only root snapshot"
+        echo "  list               List all saved snapshots"
+        echo "  delete <name>      Delete a snapshot by name"
+        ;;
+esac

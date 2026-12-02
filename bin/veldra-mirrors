@@ -1,0 +1,42 @@
+#!/bin/bash
+# Veldra Linux 1.0.1 - Fastest Mirror Optimizer (veldra-mirrors)
+set -e
+
+RED="\033[0;31m"
+GREEN="\033[0;32m"
+YELLOW="\033[1;33m"
+CYAN="\033[0;36m"
+BOLD="\033[1m"
+NC="\033[0m"
+
+SUDO=""
+if [ "$EUID" -ne 0 ]; then
+    SUDO="sudo"
+fi
+
+echo -e "${BOLD}${CYAN}=== Veldra Fastest Mirror Optimizer ===${NC}\n"
+
+if [ ! -f /etc/pacman.d/mirrorlist ]; then
+    echo -e "${RED}[veldra-mirrors] Error: /etc/pacman.d/mirrorlist not found.${NC}"
+    exit 1
+fi
+
+# Backup existing mirrorlist
+$SUDO cp /etc/pacman.d/mirrorlist /etc/pacman.d/mirrorlist.bak
+echo -e "${CYAN}-> Backed up current mirrors to /etc/pacman.d/mirrorlist.bak${NC}"
+
+if ! command -v reflector >/dev/null 2>&1; then
+    echo -e "${CYAN}-> Installing reflector mirror ranker...${NC}"
+    $SUDO pacman -S --needed --noconfirm reflector
+fi
+
+echo -e "${CYAN}-> Benchmarking fastest HTTPS mirrors (this takes ~10 seconds)...${NC}"
+if $SUDO reflector --latest 15 --protocol https --sort rate --save /etc/pacman.d/mirrorlist; then
+    echo -e "\n${GREEN}[OK] Mirrorlist optimized with top 15 fastest HTTPS mirrors!${NC}"
+    echo -e "${BOLD}Top 5 mirrors:${NC}"
+    grep "^Server" /etc/pacman.d/mirrorlist | head -n 5
+else
+    echo -e "${YELLOW}[!] Reflector failed; restoring previous mirrorlist.${NC}"
+    $SUDO cp /etc/pacman.d/mirrorlist.bak /etc/pacman.d/mirrorlist
+    exit 1
+fi

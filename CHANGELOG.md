@@ -4,6 +4,21 @@ All notable changes to Veldra Linux will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.0.1] - 2026-12-02
+
+### Added
+- `veldra-hub` (`vld hub`): Interactive System Control Center TUI with live hardware/kernel/TCP/power dashboard, curated App Bundles (Gaming, Browsers, Communication, Creator, Developer), and one-key access to every Veldra tool.
+- `veldra-snap` (`vld snap`): Instant Btrfs Copy-on-Write snapshot manager (`create`, `list`, `delete`, `status`) with automatic `pre-update` snapshots and auto-pruning (retains latest 10 automatic snapshots).
+- `veldra-power` (`vld power`): Live CPU governor and Energy Performance Preference (EPP) switcher (`performance`, `balanced`, `powersave`, `status`) for AMD and Intel CPUs.
+- `veldra-shield` (`vld shield`): One-click Security & Privacy Shield enabling UFW firewall (deny incoming / allow outgoing), DNS-over-TLS (Cloudflare + Quad9), kernel network hardening (`tcp_syncookies`, `rp_filter`, `kptr_restrict`), and optional LAN gaming/KDE Connect ports.
+- `veldra-mirrors` (`vld mirrors`): Automatic fastest HTTPS mirror ranker with safe backup & rollback.
+- `vld benchmark`: Built-in quick PC benchmark (CPU SHA-256 throughput, 256MB sync storage write speed, and network latency + TCP congestion control check).
+
+### Changed
+- Upgraded `vld` to v4.0 (Release 1.0.1) unifying all package and system utilities under a single CLI.
+- `veldra-update` now automatically takes a Btrfs `pre-update` snapshot before upgrading and synchronizes all 9 Veldra CLI tools.
+- `veldra-install` now pre-installs `ufw` and `reflector`, initializes `/.snapshots` on Btrfs, and introduces `veldra-hub` on first boot.
+
 ## [0.2.0] - 2026-12-02
 
 ### Added
