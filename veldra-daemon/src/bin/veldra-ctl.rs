@@ -81,7 +81,7 @@ fn main() {
             let daemon_live = fs::metadata(STATE_FILE).is_ok();
             let amdgpu_devs = find_amdgpu_devices().len();
             let cpu_gov = read_cpu_governor();
-            println!("=== Veldra Native Daemon Telemetry (v1.1.0) ===");
+            println!("=== Veldra Native Daemon Telemetry (v{}) ===", env!("CARGO_PKG_VERSION"));
             println!(
                 "Daemon State   : {}",
                 if daemon_live { "Active (/run/veldra-daemon/state.json)" } else { "Standby (live kernel probe)" }
