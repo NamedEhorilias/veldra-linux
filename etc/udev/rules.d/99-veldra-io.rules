@@ -1,0 +1,9 @@
+# Veldra Linux - Optimal I/O schedulers per storage type
+# NVMe SSD: none (lowest latency direct submission)
+ACTION=="add|change", KERNEL=="nvme[0-9]*", ATTR{queue/rotational}=="0", ATTR{queue/scheduler}="none"
+
+# SATA / SAS SSD: mq-deadline
+ACTION=="add|change", KERNEL=="sd[a-z]*|mmcblk[0-9]*", ATTR{queue/rotational}=="0", ATTR{queue/scheduler}="mq-deadline"
+
+# Mechanical HDD: bfq (fair interactive responsiveness)
+ACTION=="add|change", KERNEL=="sd[a-z]*", ATTR{queue/rotational}=="1", ATTR{queue/scheduler}="bfq"

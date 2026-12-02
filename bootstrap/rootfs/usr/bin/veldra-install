@@ -1,4 +1,5 @@
 #!/bin/bash
+# Veldra Linux 0.2.0 - System Installation Wizard
 set -e
 
 RED="\033[1;31m"
@@ -24,7 +25,7 @@ print_banner() {
     echo "    ▀███▀     ███    ███ ███▌    ▄ ███   ▄███   ███    ███   ███    ███"
     echo "     ███      ██████████ █████▄▄██ ████████▀    ███    ███   ███    █▀"
     echo -e "${NC}"
-    echo -e "       ${BOLD}Veldra Linux 0.1.0 — System Installation Wizard${NC}"
+    echo -e "       ${BOLD}Veldra Linux 0.2.0 - System Installation Wizard${NC}"
     echo -e "       ====================================================\n"
 }
 
@@ -45,8 +46,8 @@ umount -R /mnt/install 2>/dev/null || true
 
 # STEP 1: Network
 echo -e "\n${BOLD}${MAGENTA}--- [1/6] Network Setup ---${NC}"
-if ping -c 1 -W 2 8.8.8.8 >/dev/null 2>&1; then
-    echo -e "${GREEN}[✔] Active internet connection detected!${NC}"
+if ping -c 1 -W 2 1.1.1.1 >/dev/null 2>&1; then
+    echo -e "${GREEN}[OK] Active internet connection detected!${NC}"
 else
     echo -e "${YELLOW}[!] No active internet connection detected.${NC}"
     echo "1) Connect to Wi-Fi now"
@@ -87,11 +88,11 @@ else
 fi
 
 echo -e "\n${CYAN}System Language:${NC}"
-echo "1) Русский (ru_RU.UTF-8)"
-echo "2) English (en_US.UTF-8)"
+echo "1) English (en_US.UTF-8)"
+echo "2) Russian (ru_RU.UTF-8)"
 read -p "Select language [1-2, default 1]: " LOC_OPT
 LOC_OPT="${LOC_OPT:-1}"
-if [ "$LOC_OPT" = "1" ]; then
+if [ "$LOC_OPT" = "2" ]; then
     SELECTED_LOCALE="ru_RU.UTF-8"
 else
     SELECTED_LOCALE="en_US.UTF-8"
@@ -115,13 +116,25 @@ case "$TZ_OPT" in
     6) read -p "Enter Timezone: " SELECTED_TZ ;;
     *) SELECTED_TZ="Europe/Moscow" ;;
 esac
-echo -e "${GREEN}[✔] Timezone set to: $SELECTED_TZ${NC}"
+echo -e "${GREEN}[OK] Timezone set to: $SELECTED_TZ${NC}"
 
-# STEP 3: Partitioning
-echo -e "\n${BOLD}${MAGENTA}--- [3/6] Disk Partitioning & Dual-Boot ---${NC}"
+# STEP 3: Partitioning & Filesystem
+echo -e "\n${BOLD}${MAGENTA}--- [3/6] Disk Partitioning, Filesystem & Dual-Boot ---${NC}"
 echo -e "${WHITE}Available Disks & Partitions:${NC}"
 lsblk -o NAME,SIZE,FSTYPE,TYPE,MOUNTPOINT | grep -v loop || true
 echo ""
+
+echo "Root Filesystem:"
+echo "1) Btrfs (zstd compression, modern, fast SSD performance) [RECOMMENDED]"
+echo "2) ext4  (classic, battle-tested)"
+read -p "Select filesystem [1-2, default 1]: " FS_OPT
+FS_OPT="${FS_OPT:-1}"
+if [ "$FS_OPT" = "1" ] && command -v mkfs.btrfs >/dev/null 2>&1; then
+    SELECTED_FS="btrfs"
+else
+    SELECTED_FS="ext4"
+fi
+echo -e "${GREEN}[OK] Filesystem selected: $SELECTED_FS${NC}\n"
 
 echo "Partitioning Method:"
 echo "1) [AUTO] Entire Disk (WIPE disk, create new GPT + EFI + Root) [CLEAN INSTALL]"
@@ -149,7 +162,7 @@ if [ "$PART_METHOD" = "1" ]; then
         exit 1
     fi
 
-    read -p "Type YES to wipe and install: " CONFIRM
+    read -p "Type YES to wipe $TARGET_DISK and install: " CONFIRM
     if [ "$CONFIRM" != "YES" ]; then
         echo -e "${YELLOW}Installation aborted.${NC}"
         exit 1
@@ -160,7 +173,7 @@ if [ "$PART_METHOD" = "1" ]; then
     parted -s "$TARGET_DISK" set 1 bios_grub on
     parted -s "$TARGET_DISK" mkpart ESP fat32 3MiB 515MiB
     parted -s "$TARGET_DISK" set 2 esp on
-    parted -s "$TARGET_DISK" mkpart primary ext4 515MiB 100%
+    parted -s "$TARGET_DISK" mkpart primary "$SELECTED_FS" 515MiB 100%
     sleep 2
 
     if [[ "$TARGET_DISK_NAME" == *"nvme"* ]] || [[ "$TARGET_DISK_NAME" == *"mmcblk"* ]] || [[ "$TARGET_DISK_NAME" == *"nbd"* ]]; then
@@ -172,19 +185,32 @@ if [ "$PART_METHOD" = "1" ]; then
     fi
 
     mkfs.fat -F32 "$PART_EFI"
-    mkfs.ext4 -F "$PART_ROOT"
+    if [ "$SELECTED_FS" = "btrfs" ]; then
+        mkfs.btrfs -f -L VeldraRoot "$PART_ROOT"
+    else
+        mkfs.ext4 -F -L VeldraRoot "$PART_ROOT"
+    fi
 else
-    read -p "Enter existing EFI partition (e.g. sda1, vda1): " EFI_PART_NAME
+    read -p "Enter existing EFI partition (e.g. sda1, nvme0n1p1): " EFI_PART_NAME
     PART_EFI="/dev/$EFI_PART_NAME"
-    read -p "Enter target ROOT partition (e.g. sda2, vda2): " ROOT_PART_NAME
+    read -p "Enter target ROOT partition (e.g. sda2, nvme0n1p4): " ROOT_PART_NAME
     PART_ROOT="/dev/$ROOT_PART_NAME"
 
-    read -p "Type YES to proceed: " CONFIRM_DUAL
+    if [ ! -b "$PART_EFI" ] || [ ! -b "$PART_ROOT" ]; then
+        echo -e "${RED}Error: Specified partition ($PART_EFI or $PART_ROOT) does not exist!${NC}"
+        exit 1
+    fi
+
+    read -p "Type YES to format $PART_ROOT ($SELECTED_FS) and proceed: " CONFIRM_DUAL
     if [ "$CONFIRM_DUAL" != "YES" ]; then
         echo -e "${YELLOW}Installation aborted.${NC}"
         exit 1
     fi
-    mkfs.ext4 -F "$PART_ROOT"
+    if [ "$SELECTED_FS" = "btrfs" ]; then
+        mkfs.btrfs -f -L VeldraRoot "$PART_ROOT"
+    else
+        mkfs.ext4 -F -L VeldraRoot "$PART_ROOT"
+    fi
 fi
 
 # STEP 4: Desktop Environment
@@ -224,7 +250,7 @@ case "$DE_OPT" in
         DM_SERVICE=""
         ;;
 esac
-echo -e "${GREEN}[✔] Selected: $SELECTED_DE${NC}"
+echo -e "${GREEN}[OK] Selected: $SELECTED_DE${NC}"
 
 # STEP 5: User & Hostname
 echo -e "\n${BOLD}${MAGENTA}--- [5/6] User Accounts & Hostname ---${NC}"
@@ -246,16 +272,20 @@ while true; do
 done
 
 # STEP 6: Install
-echo -e "\n${BOLD}${MAGENTA}--- [6/6] Installing Veldra Linux ---${NC}"
+echo -e "\n${BOLD}${MAGENTA}--- [6/6] Installing Veldra Linux 0.2.0 ---${NC}"
 MOUNT_TARGET="/mnt/install"
 mkdir -p "$MOUNT_TARGET"
-mount "$PART_ROOT" "$MOUNT_TARGET"
+if [ "$SELECTED_FS" = "btrfs" ]; then
+    mount -o compress=zstd:1,noatime,discard=async "$PART_ROOT" "$MOUNT_TARGET"
+else
+    mount "$PART_ROOT" "$MOUNT_TARGET"
+fi
 mkdir -p "$MOUNT_TARGET/boot/efi"
 mount "$PART_EFI" "$MOUNT_TARGET/boot/efi"
 
 echo -e "${CYAN}[*] Copying core system files to disk (1-2 minutes)...${NC}"
 cp /boot/initramfs* "$MOUNT_TARGET/boot/" 2>/dev/null || true
-rsync -aAX --info=progress2 --exclude={"/dev/*","/proc/*","/sys/*","/tmp/*","/run/*","/mnt/*","/media/*","/lost+found"} / "$MOUNT_TARGET/"
+rsync -aAX --info=progress2 --exclude={"/dev/*","/proc/*","/sys/*","/tmp/*","/run/*","/mnt/*","/media/*","/lost+found","/var/lib/pacman/db.lck"} / "$MOUNT_TARGET/"
 
 # Setup Mounts
 mount --bind /dev "$MOUNT_TARGET/dev"
@@ -269,13 +299,33 @@ cp /etc/pacman.d/mirrorlist "$MOUNT_TARGET/etc/pacman.d/mirrorlist"
 echo "nameserver 1.1.1.1" > "$MOUNT_TARGET/etc/resolv.conf"
 echo "nameserver 8.8.8.8" >> "$MOUNT_TARGET/etc/resolv.conf"
 
+# Enable fast parallel downloads, Color, and [multilib] in target pacman.conf
+if [ -f "$MOUNT_TARGET/etc/pacman.conf" ]; then
+    sed -i 's/^#Color/Color/' "$MOUNT_TARGET/etc/pacman.conf" 2>/dev/null || true
+    if grep -q '^#ParallelDownloads' "$MOUNT_TARGET/etc/pacman.conf"; then
+        sed -i 's/^#ParallelDownloads.*/ParallelDownloads = 10/' "$MOUNT_TARGET/etc/pacman.conf"
+    elif ! grep -q '^ParallelDownloads' "$MOUNT_TARGET/etc/pacman.conf"; then
+        sed -i '/^\[options\]/a ParallelDownloads = 10' "$MOUNT_TARGET/etc/pacman.conf"
+    fi
+    if grep -q '^#\[multilib\]' "$MOUNT_TARGET/etc/pacman.conf"; then
+        sed -i '/^#\[multilib\]/,/^#Include/ s/^#//' "$MOUNT_TARGET/etc/pacman.conf"
+    fi
+fi
+
 # fstab
 EFI_UUID=$(blkid -s UUID -o value "$PART_EFI")
 ROOT_UUID=$(blkid -s UUID -o value "$PART_ROOT")
-cat > "$MOUNT_TARGET/etc/fstab" << FSTAB_EOF
-UUID=$ROOT_UUID  /         ext4  rw,relatime,discard  0  1
-UUID=$EFI_UUID  /boot/efi  vfat  rw,relatime,fmask=0022,dmask=0022  0  2
+if [ "$SELECTED_FS" = "btrfs" ]; then
+    cat > "$MOUNT_TARGET/etc/fstab" << FSTAB_EOF
+UUID=$ROOT_UUID  /         btrfs  rw,noatime,compress=zstd:1,discard=async  0  0
+UUID=$EFI_UUID  /boot/efi  vfat   rw,relatime,fmask=0022,dmask=0022         0  2
 FSTAB_EOF
+else
+    cat > "$MOUNT_TARGET/etc/fstab" << FSTAB_EOF
+UUID=$ROOT_UUID  /         ext4   rw,noatime,discard                        0  1
+UUID=$EFI_UUID  /boot/efi  vfat   rw,relatime,fmask=0022,dmask=0022         0  2
+FSTAB_EOF
+fi
 
 # Hostname & Locales
 echo "$HOST_NAME" > "$MOUNT_TARGET/etc/hostname"
@@ -311,19 +361,54 @@ chmod 440 "$MOUNT_TARGET/etc/sudoers.d/wheel"
 chroot "$MOUNT_TARGET" chown -R "$USER_NAME:$USER_NAME" "/home/$USER_NAME" 2>/dev/null || true
 chroot "$MOUNT_TARGET" chmod 755 "/home/$USER_NAME" 2>/dev/null || true
 
-# Initialize pacman keyring if needed and install essential packages
-echo -e "${CYAN}[*] Installing essential runtime libraries...${NC}"
+# Detect CPU microcode and GPU drivers automatically
+HW_PACKAGES="pipewire pipewire-alsa pipewire-pulse pipewire-jack wireplumber bluez bluez-utils zram-generator flatpak plymouth pciutils"
+if [ "$SELECTED_FS" = "btrfs" ]; then
+    HW_PACKAGES="$HW_PACKAGES btrfs-progs"
+fi
+
+if grep -qi "AuthenticAMD" /proc/cpuinfo 2>/dev/null; then
+    HW_PACKAGES="$HW_PACKAGES amd-ucode"
+elif grep -qi "GenuineIntel" /proc/cpuinfo 2>/dev/null; then
+    HW_PACKAGES="$HW_PACKAGES intel-ucode"
+fi
+
+NVIDIA_DETECTED=0
+if command -v lspci >/dev/null 2>&1; then
+    GPU_LIST=$(lspci | grep -iE 'vga|3d|display' || true)
+    if echo "$GPU_LIST" | grep -qi "AMD\|ATI\|Radeon"; then
+        HW_PACKAGES="$HW_PACKAGES mesa lib32-mesa vulkan-radeon lib32-vulkan-radeon libva-mesa-driver lib32-libva-mesa-driver vulkan-icd-loader lib32-vulkan-icd-loader"
+    fi
+    if echo "$GPU_LIST" | grep -qi "Intel"; then
+        HW_PACKAGES="$HW_PACKAGES mesa lib32-mesa vulkan-intel lib32-vulkan-intel intel-media-driver vulkan-icd-loader lib32-vulkan-icd-loader"
+    fi
+    if echo "$GPU_LIST" | grep -qi "NVIDIA"; then
+        NVIDIA_DETECTED=1
+        HW_PACKAGES="$HW_PACKAGES nvidia-open-dkms nvidia-utils lib32-nvidia-utils nvidia-settings libva-nvidia-driver vulkan-icd-loader lib32-vulkan-icd-loader"
+    fi
+fi
+
+# Initialize pacman keyring and install essential packages + detected hardware drivers
+echo -e "${CYAN}[*] Installing essential runtime, audio, hardware drivers, and Flatpak...${NC}"
 chroot "$MOUNT_TARGET" pacman-key --init 2>/dev/null || true
 chroot "$MOUNT_TARGET" pacman-key --populate archlinux 2>/dev/null || true
-chroot "$MOUNT_TARGET" pacman -S --needed --noconfirm --overwrite="*" gcc-libs gcc networkmanager wpa_supplicant grub efibootmgr os-prober || true
+chroot "$MOUNT_TARGET" pacman -Sy --needed --noconfirm --overwrite="*" archlinux-keyring 2>/dev/null || true
+# shellcheck disable=SC2086
+chroot "$MOUNT_TARGET" pacman -S --needed --noconfirm --overwrite="*" gcc-libs gcc networkmanager wpa_supplicant grub efibootmgr os-prober $HW_PACKAGES || true
 
 if [ "$SELECTED_DE" != "cli" ]; then
     echo -e "${CYAN}[*] Installing Desktop Environment ($SELECTED_DE)...${NC}"
+    # shellcheck disable=SC2086
     chroot "$MOUNT_TARGET" pacman -S --needed --noconfirm --overwrite="*" $DE_PACKAGES || true
 fi
 
+# Configure Flathub out of the box
+chroot "$MOUNT_TARGET" flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo 2>/dev/null || true
+
 # Services
 chroot "$MOUNT_TARGET" systemctl enable NetworkManager.service 2>/dev/null || true
+chroot "$MOUNT_TARGET" systemctl enable bluetooth.service 2>/dev/null || true
+chroot "$MOUNT_TARGET" systemctl enable fstrim.timer 2>/dev/null || true
 if [ -n "$DM_SERVICE" ]; then
     chroot "$MOUNT_TARGET" systemctl enable "$DM_SERVICE" 2>/dev/null || true
     chroot "$MOUNT_TARGET" systemctl set-default graphical.target
@@ -342,46 +427,55 @@ CursorTheme=breeze_cursors
 InputMethod=
 SDDM_EOF
 
-# Branding
+# Configure Plymouth Veldra BGRT splash theme
+if [ -d "$MOUNT_TARGET/usr/share/plymouth/themes/veldra-bgrt" ]; then
+    mkdir -p "$MOUNT_TARGET/usr/share/plymouth/themes/spinner" "$MOUNT_TARGET/etc/plymouth"
+    cp "$MOUNT_TARGET/usr/share/plymouth/themes/veldra-bgrt/watermark.png" "$MOUNT_TARGET/usr/share/plymouth/themes/spinner/watermark.png" 2>/dev/null || true
+    cat > "$MOUNT_TARGET/etc/plymouth/plymouthd.conf" << PLY_EOF
+[Daemon]
+Theme=veldra-bgrt
+PLY_EOF
+    chroot "$MOUNT_TARGET" plymouth-set-default-theme veldra-bgrt 2>/dev/null || true
+fi
+
+# Branding & Fastfetch config/logo
 cp /usr/share/pixmaps/veldra-logo.svg "$MOUNT_TARGET/usr/share/pixmaps/archlinux-logo-text.svg" 2>/dev/null || true
 cp /usr/share/pixmaps/veldra-logo.svg "$MOUNT_TARGET/usr/share/pixmaps/archlinux-logo-text-dark.svg" 2>/dev/null || true
 cp /usr/share/pixmaps/veldra-logo.svg "$MOUNT_TARGET/usr/share/pixmaps/archlinux-logo.svg" 2>/dev/null || true
 cp /usr/share/pixmaps/veldra-logo.svg "$MOUNT_TARGET/usr/share/pixmaps/veldra-logo.svg" 2>/dev/null || true
 
-# Fastfetch config & logo
-mkdir -p "$MOUNT_TARGET/etc/fastfetch"
+mkdir -p "$MOUNT_TARGET/etc/fastfetch" "$MOUNT_TARGET/usr/share/veldra/fastfetch" "$MOUNT_TARGET/home/$USER_NAME/.config/fastfetch"
 cp /etc/fastfetch/config.jsonc "$MOUNT_TARGET/etc/fastfetch/config.jsonc" 2>/dev/null || true
-cp /etc/fastfetch/logo.txt "$MOUNT_TARGET/etc/fastfetch/logo.txt" 2>/dev/null || true
-
-mkdir -p "$MOUNT_TARGET/home/$USER_NAME/.config/fastfetch"
 cp /etc/fastfetch/config.jsonc "$MOUNT_TARGET/home/$USER_NAME/.config/fastfetch/config.jsonc" 2>/dev/null || true
-cp /etc/fastfetch/logo.txt "$MOUNT_TARGET/home/$USER_NAME/.config/fastfetch/logo.txt" 2>/dev/null || true
+cp /usr/share/veldra/fastfetch/veldra.txt "$MOUNT_TARGET/usr/share/veldra/fastfetch/veldra.txt" 2>/dev/null || true
+cp /etc/fastfetch/logo.txt "$MOUNT_TARGET/etc/fastfetch/logo.txt" 2>/dev/null || true
 chroot "$MOUNT_TARGET" chown -R "$USER_NAME:$USER_NAME" "/home/$USER_NAME" 2>/dev/null || true
 
 # Clean ld configs & run ldconfig
 rm -f "$MOUNT_TARGET"/etc/ld.so.conf.d/*gcc* 2>/dev/null || true
 chroot "$MOUNT_TARGET" ldconfig
 
-# GRUB & os-prober
-echo -e "${CYAN}[*] Installing GRUB bootloader with Dual-Boot support...${NC}"
+# GRUB & os-prober + quiet BGRT splash
+echo -e "${CYAN}[*] Installing GRUB bootloader with Dual-Boot and quiet BGRT splash...${NC}"
 sed -i "s/^#*GRUB_DISABLE_OS_PROBER=.*/GRUB_DISABLE_OS_PROBER=false/" "$MOUNT_TARGET/etc/default/grub" 2>/dev/null || echo "GRUB_DISABLE_OS_PROBER=false" >> "$MOUNT_TARGET/etc/default/grub"
 sed -i "s/^GRUB_DISTRIBUTOR=.*/GRUB_DISTRIBUTOR=\"Veldra Linux\"/" "$MOUNT_TARGET/etc/default/grub" 2>/dev/null || true
+EXTRA_KERNEL_ARGS=""
+if [ "$NVIDIA_DETECTED" -eq 1 ]; then
+    EXTRA_KERNEL_ARGS=" nvidia-drm.modeset=1"
+fi
+sed -i "s|^GRUB_CMDLINE_LINUX_DEFAULT=.*|GRUB_CMDLINE_LINUX_DEFAULT=\"quiet splash loglevel=3 rd.udev.log_priority=3 vt.global_cursor_default=0 udev.log_priority=3 systemd.show_status=auto${EXTRA_KERNEL_ARGS}\"|" "$MOUNT_TARGET/etc/default/grub" 2>/dev/null || true
 
 # Universal Bootloader: Install both UEFI and BIOS MBR
 if [ -d /sys/firmware/efi ]; then
     echo -e "${CYAN}[*] Installing UEFI GRUB bootloader...${NC}"
-    # Use --bootloader-id=BOOT for maximum compatibility with Dell/HP/Lenovo/Acer UEFI
     chroot "$MOUNT_TARGET" grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=BOOT --removable --recheck
-    
-    # Safety fallback: manually copy EFI binary to standard path if grub-install missed it
+
     mkdir -p "$MOUNT_TARGET/boot/efi/EFI/BOOT"
     if [ ! -f "$MOUNT_TARGET/boot/efi/EFI/BOOT/BOOTX64.EFI" ]; then
-        # Find any grub EFI binary and copy it to the fallback location
         find "$MOUNT_TARGET/boot/efi/EFI" -name "grubx64.efi" -exec cp {} "$MOUNT_TARGET/boot/efi/EFI/BOOT/BOOTX64.EFI" \; 2>/dev/null || true
         find "$MOUNT_TARGET/usr/lib/grub/x86_64-efi" -name "grub.efi" -exec cp {} "$MOUNT_TARGET/boot/efi/EFI/BOOT/BOOTX64.EFI" \; 2>/dev/null || true
     fi
-    
-    # Verify bootloader was written
+
     if [ -f "$MOUNT_TARGET/boot/efi/EFI/BOOT/BOOTX64.EFI" ]; then
         echo -e "${GREEN}[OK] UEFI bootloader installed at EFI/BOOT/BOOTX64.EFI${NC}"
     else
@@ -389,7 +483,7 @@ if [ -d /sys/firmware/efi ]; then
     fi
 fi
 
-if [ -n "$TARGET_DISK" ] && [ -b "$TARGET_DISK" ]; then
+if [ -n "${TARGET_DISK:-}" ] && [ -b "$TARGET_DISK" ]; then
     echo -e "${CYAN}[*] Installing BIOS (SeaBIOS/MBR) GRUB bootloader...${NC}"
     chroot "$MOUNT_TARGET" grub-install --target=i386-pc --recheck "$TARGET_DISK" 2>/dev/null || true
 fi
@@ -405,6 +499,6 @@ umount "$MOUNT_TARGET/boot/efi" 2>/dev/null || true
 umount "$MOUNT_TARGET" 2>/dev/null || true
 
 echo -e "\n${GREEN}================================================================${NC}"
-echo -e "${GREEN}       🎉 Veldra Linux installation completed successfully! 🎉${NC}"
+echo -e "${GREEN}    [OK] Veldra Linux 0.2.0 installation completed!             ${NC}"
 echo -e "${GREEN}================================================================${NC}"
 echo -e "You can now reboot into your new system (sudo reboot)."

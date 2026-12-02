@@ -4,6 +4,29 @@ All notable changes to Veldra Linux will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.0] - 2026-12-02
+
+### Added
+- `vld drivers`: Automatic CPU microcode (AMD/Intel), GPU Vulkan/VA-API/32-bit driver installer (AMD, NVIDIA with `nvidia-drm.modeset=1`, Intel), PipeWire audio, and Bluetooth setup.
+- `vld gaming`: One-command gaming stack (multilib, Steam, GameMode, MangoHud, Gamescope, Wine Staging, Winetricks, 32-bit/64-bit Vulkan).
+- `vld list [native|apps]`: Unified installed package summary for native repositories and Flathub apps.
+- `vld doctor --fix`: 8-point system diagnostic with automatic self-repair mode (ZRAM, stale DB lock, SSD TRIM, Flathub, GPU/Vulkan, PipeWire, TCP BBR).
+- `etc/udev/rules.d/99-veldra-io.rules`: Automatic per-storage I/O scheduler tuning (`none` for NVMe, `mq-deadline` for SATA SSD, `bfq` for HDD).
+- Btrfs filesystem option with transparent `zstd:1` compression in `veldra-install`.
+
+### Changed
+- Upgraded `etc/sysctl.d/99-veldra-performance.conf`: enabled TCP BBR + `fq`, `vm.max_map_count = 2147483642`, fixed-byte dirty writeback (64MB/256MB) to prevent I/O stalls on high-RAM PCs, `vm.page-cluster = 0` for ZRAM, and disabled `kernel.split_lock_mitigate` + `kernel.nmi_watchdog`.
+- Increased ZRAM cap in `etc/systemd/zram-generator.conf` to `min(ram / 2, 16384)` with `zstd`.
+- `veldra-update` now refreshes `archlinux-keyring` first, updates Flatpak apps, enables `ParallelDownloads = 10` and `[multilib]`, preserves hardware GRUB flags, syncs Veldra Plymouth watermark into `spinner` fallback, and supports both `mkinitcpio` and `dracut`.
+- `veldra-install` now installs CPU microcode, GPU drivers, PipeWire, Flatpak/Flathub, ZRAM, Plymouth BGRT splash, and `fstrim.timer` automatically out of the box.
+- `iso/build-iso.sh` now reads version dynamically from `version`.
+
+### Fixed
+- Fixed `vld remove` for Flatpak apps by resolving exact installed Application IDs.
+- Fixed Fastfetch logo path mismatch across `/etc/fastfetch` and `/usr/share/veldra/fastfetch`.
+- Fixed Plymouth BGRT fallback watermark so all users see the Veldra logo instead of stock theme logos.
+- Added partition existence validation in `veldra-install` dual-boot mode.
+
 ## [Unreleased]
 
 ### Added — Phase 6: Desktop Profiles (2026-08-03)

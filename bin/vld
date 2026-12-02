@@ -1,6 +1,7 @@
 #!/bin/bash
-# Veldra Linux Package Manager (vld CLI v2.0 - Release 0.1.8)
-# Designed for Veldra Linux: fast, smart, with automatic lock handling and Flatpak support
+# Veldra Linux Package Manager (vld CLI v3.0 - Release 0.2.0)
+# Designed for Veldra Linux: fast, unified native + Flathub management,
+# automatic hardware driver setup, gaming stack, and self-healing diagnostics.
 
 set -e
 
@@ -11,14 +12,36 @@ CYAN="\033[0;36m"
 BOLD="\033[1m"
 NC="\033[0m"
 
+SUDO=""
+if [ "$EUID" -ne 0 ]; then
+    SUDO="sudo"
+fi
+
 # Auto-heal stale database lock
 check_db_lock() {
     local lock_file="/var/lib/pacman/db.lck"
     if [ -f "$lock_file" ]; then
         if ! pgrep -x pacman >/dev/null 2>&1; then
             echo -e "${YELLOW}[vld] Detected stale database lock. Auto-removing $lock_file...${NC}"
-            sudo rm -f "$lock_file" 2>/dev/null || rm -f "$lock_file"
+            $SUDO rm -f "$lock_file"
             echo -e "${GREEN}[vld] Database unlocked successfully.${NC}"
+        fi
+    fi
+}
+
+enable_multilib_and_speed() {
+    if [ -f /etc/pacman.conf ]; then
+        $SUDO sed -i 's/^#Color/Color/' /etc/pacman.conf 2>/dev/null || true
+        if grep -q '^#ParallelDownloads' /etc/pacman.conf; then
+            $SUDO sed -i 's/^#ParallelDownloads.*/ParallelDownloads = 10/' /etc/pacman.conf
+        elif ! grep -q '^ParallelDownloads' /etc/pacman.conf; then
+            $SUDO sed -i '/^\[options\]/a ParallelDownloads = 10' /etc/pacman.conf
+        fi
+        # Enable [multilib] if commented out
+        if grep -q '^#\[multilib\]' /etc/pacman.conf; then
+            echo -e "${CYAN}[vld] Enabling 32-bit multilib repository for gaming and compatibility...${NC}"
+            $SUDO sed -i '/^#\[multilib\]/,/^#Include/ s/^#//' /etc/pacman.conf
+            $SUDO pacman -Sy --noconfirm >/dev/null 2>&1 || true
         fi
     fi
 }
@@ -26,7 +49,7 @@ check_db_lock() {
 ensure_flatpak() {
     if ! command -v flatpak >/dev/null 2>&1; then
         echo -e "${CYAN}[vld] Installing Flatpak support...${NC}"
-        sudo pacman -S --needed --noconfirm --overwrite="*" flatpak
+        $SUDO pacman -S --needed --noconfirm --overwrite="*" flatpak
     fi
     if ! flatpak remotes 2>/dev/null | grep -q "flathub"; then
         echo -e "${CYAN}[vld] Adding Flathub repository...${NC}"
@@ -34,53 +57,63 @@ ensure_flatpak() {
     fi
 }
 
+resolve_alias() {
+    local name="${1,,}"
+    case "$name" in
+        sober)            echo "org.vinegarhq.Sober" ;;
+        bottles)          echo "com.usebottles.bottles" ;;
+        vesktop)          echo "dev.vencord.Vesktop" ;;
+        spotify)          echo "com.spotify.Client" ;;
+        minecraft|prism)  echo "org.prismlauncher.PrismLauncher" ;;
+        heroic)           echo "com.heroicgameslauncher.hgl" ;;
+        chrome)           echo "com.google.Chrome" ;;
+        brave)            echo "com.brave.Browser" ;;
+        vscode|code)      echo "com.visualstudio.code" ;;
+        telegram)         echo "org.telegram.desktop" ;;
+        obs)              echo "obs-studio" ;;
+        *)                echo "$1" ;;
+    esac
+}
+
 cmd_install() {
     if [ $# -eq 0 ]; then
         echo -e "${RED}[vld] Error: No package specified.${NC}"
-        echo "Usage: vld install <package_name>"
+        echo "Usage: vld install <package_name...>"
         exit 1
     fi
-    
+
     check_db_lock
-    
+
     local packages_pacman=()
     local packages_flatpak=()
-    
-    for pkg in "$@"; do
-        # Known aliases
-        if [ "$pkg" = "sober" ]; then
-            pkg="org.vinegarhq.Sober"
-        elif [ "$pkg" = "bottles" ]; then
-            pkg="com.usebottles.bottles"
-        fi
 
-        # Check native repository first
-        if pacman -Si "$pkg" >/dev/null 2>&1 || pacman -Sg "$pkg" >/dev/null 2>&1; then
+    for raw_pkg in "$@"; do
+        local pkg
+        pkg=$(resolve_alias "$raw_pkg")
+
+        # Direct Flatpak App ID (contains dot and not in native repos)
+        if [[ "$pkg" == *.* ]] && ! pacman -Si "$pkg" >/dev/null 2>&1; then
+            ensure_flatpak
+            packages_flatpak+=("$pkg")
+        elif pacman -Si "$pkg" >/dev/null 2>&1 || pacman -Sg "$pkg" >/dev/null 2>&1; then
             packages_pacman+=("$pkg")
         else
             ensure_flatpak
-            # Search Flatpak for exact or matched application ID
             local app_id
-            if [[ "$pkg" == *.* ]]; then
-                app_id="$pkg"
-            else
-                app_id=$(flatpak search "$pkg" 2>/dev/null | awk -F'\t' '$3 ~ /\./ {print $3; exit}')
-            fi
-            
+            app_id=$(flatpak search --columns=application "$pkg" 2>/dev/null | awk '/\./ {print $1; exit}')
             if [ -n "$app_id" ]; then
                 packages_flatpak+=("$app_id")
             else
-                # Fallback to pacman attempt so user sees standard package manager output
                 packages_pacman+=("$pkg")
             fi
         fi
     done
-    
+
     if [ ${#packages_pacman[@]} -gt 0 ]; then
         echo -e "${BOLD}[vld]${NC} Installing via native repositories: ${CYAN}${packages_pacman[*]}${NC}"
-        sudo pacman -S --needed --noconfirm --overwrite="*" "${packages_pacman[@]}"
+        $SUDO pacman -S --needed --noconfirm --overwrite="*" "${packages_pacman[@]}"
     fi
-    
+
     if [ ${#packages_flatpak[@]} -gt 0 ]; then
         echo -e "${BOLD}[vld]${NC} Installing via Flathub: ${CYAN}${packages_flatpak[*]}${NC}"
         flatpak install -y flathub "${packages_flatpak[@]}"
@@ -90,26 +123,32 @@ cmd_install() {
 cmd_remove() {
     if [ $# -eq 0 ]; then
         echo -e "${RED}[vld] Error: No package specified.${NC}"
-        echo "Usage: vld remove <package_name>"
+        echo "Usage: vld remove <package_name...>"
         exit 1
     fi
     check_db_lock
-    
-    for pkg in "$@"; do
-        if [ "$pkg" = "sober" ]; then
-            pkg="org.vinegarhq.Sober"
-        elif [ "$pkg" = "bottles" ]; then
-            pkg="com.usebottles.bottles"
-        fi
+
+    for raw_pkg in "$@"; do
+        local pkg
+        pkg=$(resolve_alias "$raw_pkg")
 
         if pacman -Qi "$pkg" >/dev/null 2>&1; then
             echo -e "${BOLD}[vld]${NC} Removing native package: ${CYAN}$pkg${NC}"
-            sudo pacman -Rns --noconfirm "$pkg"
-        elif command -v flatpak >/dev/null 2>&1 && flatpak list --app | grep -qi "$pkg"; then
-            echo -e "${BOLD}[vld]${NC} Removing Flatpak application: ${CYAN}$pkg${NC}"
-            flatpak uninstall -y "$pkg"
+            $SUDO pacman -Rns --noconfirm "$pkg"
+        elif command -v flatpak >/dev/null 2>&1; then
+            local matched_app
+            matched_app=$(flatpak list --app --columns=application 2>/dev/null | grep -i "$pkg" | head -n 1 || true)
+            if [ -z "$matched_app" ] && [ "$pkg" != "$raw_pkg" ]; then
+                matched_app=$(flatpak list --app --columns=application 2>/dev/null | grep -i "$raw_pkg" | head -n 1 || true)
+            fi
+            if [ -n "$matched_app" ]; then
+                echo -e "${BOLD}[vld]${NC} Removing Flatpak application: ${CYAN}$matched_app${NC}"
+                flatpak uninstall -y "$matched_app"
+            else
+                echo -e "${YELLOW}[vld] Package '$raw_pkg' is not installed.${NC}"
+            fi
         else
-            echo -e "${YELLOW}[vld] Package $pkg is not installed.${NC}"
+            echo -e "${YELLOW}[vld] Package '$raw_pkg' is not installed.${NC}"
         fi
     done
 }
@@ -121,7 +160,7 @@ cmd_search() {
     fi
     echo -e "${BOLD}=== Native Repository Packages ===${NC}"
     pacman -Ss "$@" || true
-    
+
     if command -v flatpak >/dev/null 2>&1; then
         echo -e "\n${BOLD}=== Flathub Applications ===${NC}"
         flatpak search "$@" 2>/dev/null | head -n 15 || true
@@ -133,106 +172,303 @@ cmd_info() {
         echo -e "${RED}[vld] Error: Specify package name.${NC}"
         exit 1
     fi
-    if pacman -Qi "$1" >/dev/null 2>&1; then
-        pacman -Qi "$1"
-    elif pacman -Si "$1" >/dev/null 2>&1; then
-        pacman -Si "$1"
+    local pkg
+    pkg=$(resolve_alias "$1")
+
+    if pacman -Qi "$pkg" >/dev/null 2>&1; then
+        pacman -Qi "$pkg"
+    elif pacman -Si "$pkg" >/dev/null 2>&1; then
+        pacman -Si "$pkg"
     elif command -v flatpak >/dev/null 2>&1; then
-        flatpak info "$1" 2>/dev/null || echo -e "${YELLOW}[vld] Package $1 not found.${NC}"
+        flatpak info "$pkg" 2>/dev/null || flatpak remote-info flathub "$pkg" 2>/dev/null || echo -e "${YELLOW}[vld] Package '$1' not found.${NC}"
     else
-        echo -e "${YELLOW}[vld] Package $1 not found.${NC}"
+        echo -e "${YELLOW}[vld] Package '$1' not found.${NC}"
     fi
 }
 
+cmd_list() {
+    local mode="${1:-summary}"
+    local native_count
+    native_count=$(pacman -Q 2>/dev/null | wc -l || echo 0)
+    local flatpak_count=0
+    if command -v flatpak >/dev/null 2>&1; then
+        flatpak_count=$(flatpak list --app --columns=application 2>/dev/null | wc -l || echo 0)
+    fi
+
+    case "$mode" in
+        native)
+            pacman -Qe
+            ;;
+        apps|flatpak)
+            if command -v flatpak >/dev/null 2>&1; then
+                flatpak list --app --columns=name,application,version
+            else
+                echo "Flatpak is not installed."
+            fi
+            ;;
+        *)
+            echo -e "${BOLD}${CYAN}=== Installed Packages Summary ===${NC}"
+            echo -e "Native packages : ${GREEN}${native_count}${NC} (run 'vld list native' for explicit list)"
+            echo -e "Flathub apps    : ${GREEN}${flatpak_count}${NC} (run 'vld list apps' for app list)"
+            if [ "$flatpak_count" -gt 0 ]; then
+                echo ""
+                echo -e "${BOLD}Flathub Applications:${NC}"
+                flatpak list --app --columns=name,application 2>/dev/null || true
+            fi
+            ;;
+    esac
+}
+
 cmd_clean() {
-    echo -e "${BOLD}[vld]${NC} Cleaning system caches and logs..."
+    echo -e "${BOLD}[vld]${NC} Cleaning system caches, orphans, and old logs..."
     check_db_lock
-    
+
+    local orphans
+    orphans=$(pacman -Qdtq 2>/dev/null || true)
+    if [ -n "$orphans" ]; then
+        echo -e "${CYAN}-> Removing orphaned unused dependencies...${NC}"
+        # shellcheck disable=SC2086
+        $SUDO pacman -Rns --noconfirm $orphans 2>/dev/null || true
+    else
+        echo -e "${CYAN}-> No orphaned packages found.${NC}"
+    fi
+
     echo -e "${CYAN}-> Cleaning package cache...${NC}"
-    sudo pacman -Sc --noconfirm 2>/dev/null || true
-    
-    echo -e "${CYAN}-> Vacuuming system journals...${NC}"
-    sudo journalctl --vacuum-size=50M 2>/dev/null || true
-    
+    $SUDO pacman -Sc --noconfirm 2>/dev/null || true
+
+    echo -e "${CYAN}-> Vacuuming system journals to 50MB...${NC}"
+    $SUDO journalctl --vacuum-size=50M 2>/dev/null || true
+
     if command -v flatpak >/dev/null 2>&1; then
         echo -e "${CYAN}-> Removing unused Flatpak runtimes...${NC}"
         flatpak uninstall --unused -y 2>/dev/null || true
     fi
-    
-    echo -e "${GREEN}[✔] System cleanup completed!${NC}"
+
+    echo -e "${GREEN}[OK] System cleanup completed!${NC}"
+}
+
+cmd_drivers() {
+    echo -e "${BOLD}${CYAN}=== Veldra Automatic Hardware & Driver Setup ===${NC}\n"
+    check_db_lock
+    enable_multilib_and_speed
+
+    local pkgs=()
+
+    # 1. CPU Microcode
+    if grep -qi "AuthenticAMD" /proc/cpuinfo 2>/dev/null; then
+        echo -e "${CYAN}[CPU]${NC} AMD processor detected -> amd-ucode"
+        pkgs+=(amd-ucode)
+    elif grep -qi "GenuineIntel" /proc/cpuinfo 2>/dev/null; then
+        echo -e "${CYAN}[CPU]${NC} Intel processor detected -> intel-ucode"
+        pkgs+=(intel-ucode)
+    fi
+
+    # 2. GPU Detection via lspci
+    local gpu_info=""
+    if command -v lspci >/dev/null 2>&1; then
+        gpu_info=$(lspci | grep -iE 'vga|3d|display' || true)
+    fi
+
+    if echo "$gpu_info" | grep -qi "AMD\|ATI\|Radeon"; then
+        echo -e "${CYAN}[GPU]${NC} AMD Radeon detected -> Mesa, Vulkan RADV, VA-API (64-bit + 32-bit)"
+        pkgs+=(mesa lib32-mesa vulkan-radeon lib32-vulkan-radeon libva-mesa-driver lib32-libva-mesa-driver mesa-vdpau vulkan-icd-loader lib32-vulkan-icd-loader)
+    fi
+
+    if echo "$gpu_info" | grep -qi "Intel"; then
+        echo -e "${CYAN}[GPU]${NC} Intel graphics detected -> Mesa, Vulkan ANV, Intel Media Driver (64-bit + 32-bit)"
+        pkgs+=(mesa lib32-mesa vulkan-intel lib32-vulkan-intel intel-media-driver libva-intel-driver vulkan-icd-loader lib32-vulkan-icd-loader)
+    fi
+
+    local has_nvidia=0
+    if echo "$gpu_info" | grep -qi "NVIDIA"; then
+        has_nvidia=1
+        echo -e "${CYAN}[GPU]${NC} NVIDIA graphics detected -> nvidia-open-dkms, nvidia-utils, VA-API (64-bit + 32-bit)"
+        pkgs+=(nvidia-open-dkms nvidia-utils lib32-nvidia-utils nvidia-settings libva-nvidia-driver vulkan-icd-loader lib32-vulkan-icd-loader)
+    fi
+
+    # 3. Audio (PipeWire) & Bluetooth
+    echo -e "${CYAN}[Audio]${NC} Ensuring PipeWire + WirePlumber + Bluetooth stack..."
+    pkgs+=(pipewire pipewire-alsa pipewire-pulse pipewire-jack wireplumber bluez bluez-utils)
+
+    # 4. Firmware
+    pkgs+=(linux-firmware)
+
+    echo -e "\n${BOLD}[vld]${NC} Installing detected drivers and firmware..."
+    $SUDO pacman -S --needed --noconfirm --overwrite="*" "${pkgs[@]}"
+
+    # Enable Bluetooth & fstrim
+    $SUDO systemctl enable --now bluetooth.service 2>/dev/null || true
+    $SUDO systemctl enable --now fstrim.timer 2>/dev/null || true
+
+    # Enable NVIDIA DRM modesetting for smooth Wayland support
+    if [ "$has_nvidia" -eq 1 ] && [ -f /etc/default/grub ]; then
+        if ! grep -q "nvidia-drm.modeset=1" /etc/default/grub; then
+            echo -e "${CYAN}[NVIDIA]${NC} Enabling nvidia-drm.modeset=1 in GRUB for Wayland..."
+            $SUDO sed -i 's/\(GRUB_CMDLINE_LINUX_DEFAULT="[^"]*\)"/\1 nvidia-drm.modeset=1"/' /etc/default/grub
+            $SUDO grub-mkconfig -o /boot/grub/grub.cfg 2>/dev/null || true
+        fi
+    fi
+
+    echo -e "\n${GREEN}[OK] Hardware drivers configured successfully! Reboot recommended.${NC}"
+}
+
+cmd_gaming() {
+    echo -e "${BOLD}${CYAN}=== Veldra Gaming Stack Installer ===${NC}\n"
+    check_db_lock
+    enable_multilib_and_speed
+
+    echo -e "${CYAN}-> Installing Steam, GameMode, MangoHud, Gamescope, Wine Staging, and Vulkan loaders...${NC}"
+    $SUDO pacman -S --needed --noconfirm --overwrite="*" \
+        steam gamemode lib32-gamemode mangohud lib32-mangohud \
+        gamescope vulkan-icd-loader lib32-vulkan-icd-loader \
+        wine-staging winetricks giflib lib32-giflib gnutls lib32-gnutls \
+        gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly
+
+    # Add current user to gamemode group if it exists
+    local target_user="${SUDO_USER:-$USER}"
+    if [ -n "$target_user" ] && [ "$target_user" != "root" ] && getent group gamemode >/dev/null 2>&1; then
+        $SUDO usermod -aG gamemode "$target_user" 2>/dev/null || true
+    fi
+
+    # Apply sysctl immediately if present
+    if [ -f /etc/sysctl.d/99-veldra-performance.conf ]; then
+        $SUDO sysctl --system >/dev/null 2>&1 || true
+    fi
+
+    echo -e "\n${GREEN}[OK] Veldra Gaming Stack is ready!${NC}"
+    echo "Tip: Run 'vld drivers' if you haven't installed GPU drivers yet."
+    echo "Tip: Install Roblox (Sober) with 'vld install sober' or Minecraft with 'vld install minecraft'."
 }
 
 cmd_doctor() {
+    local auto_fix=0
+    if [ "${1:-}" = "--fix" ] || [ "${1:-}" = "-f" ]; then
+        auto_fix=1
+    fi
+
     echo -e "${BOLD}${CYAN}=== Veldra Linux System Doctor ===${NC}\n"
-    
+
     # 1. Kernel & OS
-    echo -n "[1/6] Kernel & OS: "
+    echo -n "[1/8] Kernel & OS: "
     if [ -f /etc/veldra-version ]; then
         echo -e "${GREEN}Veldra Linux $(cat /etc/veldra-version) ($(uname -r))${NC}"
     else
         echo -e "${GREEN}$(uname -r)${NC}"
     fi
-    
+
     # 2. Memory & ZRAM
-    echo -n "[2/6] ZRAM Memory Compression: "
+    echo -n "[2/8] ZRAM Memory Compression: "
     if swapon --show 2>/dev/null | grep -q "zram"; then
         local zram_size
         zram_size=$(swapon --show | grep zram | awk '{print $3}')
         echo -e "${GREEN}Active ($zram_size compressed RAM)${NC}"
     else
-        echo -e "${YELLOW}Not active or standard swap in use${NC}"
+        echo -e "${YELLOW}Not active${NC}"
+        if [ "$auto_fix" -eq 1 ]; then
+            echo -e "      ${CYAN}-> Installing & enabling zram-generator...${NC}"
+            $SUDO pacman -S --needed --noconfirm zram-generator 2>/dev/null || true
+            $SUDO systemctl daemon-reload 2>/dev/null || true
+            $SUDO systemctl start systemd-zram-setup@zram0.service 2>/dev/null || true
+        fi
     fi
-    
+
     # 3. Pacman Database Lock
-    echo -n "[3/6] Package Database Status: "
+    echo -n "[3/8] Package Database Status: "
     if [ -f /var/lib/pacman/db.lck ]; then
         if pgrep -x pacman >/dev/null 2>&1; then
             echo -e "${YELLOW}Locked (active pacman process running)${NC}"
         else
             echo -e "${RED}Stale lockfile detected (/var/lib/pacman/db.lck)${NC}"
+            if [ "$auto_fix" -eq 1 ]; then
+                $SUDO rm -f /var/lib/pacman/db.lck
+                echo -e "      ${GREEN}-> Fixed: stale lock removed.${NC}"
+            fi
         fi
     else
         echo -e "${GREEN}Healthy (Unlocked)${NC}"
     fi
-    
-    # 4. Network Connectivity
-    echo -n "[4/6] Network Connection: "
+
+    # 4. Network & TCP BBR
+    echo -n "[4/8] Network & TCP Congestion Control: "
+    local tcp_cc
+    tcp_cc=$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || echo "unknown")
     if ping -c 1 -W 2 1.1.1.1 >/dev/null 2>&1; then
-        echo -e "${GREEN}Online (DNS and Gateway reachable)${NC}"
+        echo -e "${GREEN}Online (TCP: ${tcp_cc})${NC}"
     else
-        echo -e "${RED}Offline (No internet access)${NC}"
+        echo -e "${RED}Offline (TCP: ${tcp_cc})${NC}"
     fi
-    
-    # 5. Disk Space
-    echo -n "[5/6] Root Filesystem Space: "
-    local disk_avail
-    local disk_use
+
+    # 5. Disk Space & SSD TRIM
+    echo -n "[5/8] Root Disk & SSD TRIM: "
+    local disk_avail disk_use trim_state
     disk_avail=$(df -h / | awk 'NR==2 {print $4}')
     disk_use=$(df -h / | awk 'NR==2 {print $5}')
-    echo -e "${GREEN}${disk_avail} free (used: ${disk_use})${NC}"
-    
+    trim_state=$(systemctl is-enabled fstrim.timer 2>/dev/null || echo "disabled")
+    echo -e "${GREEN}${disk_avail} free (used: ${disk_use}, fstrim: ${trim_state})${NC}"
+    if [ "$auto_fix" -eq 1 ] && [ "$trim_state" != "enabled" ]; then
+        $SUDO systemctl enable --now fstrim.timer 2>/dev/null || true
+        echo -e "      ${GREEN}-> Fixed: fstrim.timer enabled.${NC}"
+    fi
+
     # 6. Flatpak Ecosystem
-    echo -n "[6/6] Flatpak Ecosystem: "
+    echo -n "[6/8] Flatpak Ecosystem: "
     if command -v flatpak >/dev/null 2>&1; then
         if flatpak remotes 2>/dev/null | grep -q "flathub"; then
             echo -e "${GREEN}Configured (Flathub active)${NC}"
         else
-            echo -e "${YELLOW}Installed, but Flathub remote not found${NC}"
+            echo -e "${YELLOW}Installed, Flathub missing${NC}"
+            if [ "$auto_fix" -eq 1 ]; then
+                flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo 2>/dev/null || true
+                echo -e "      ${GREEN}-> Fixed: Flathub remote added.${NC}"
+            fi
         fi
     else
         echo -e "${YELLOW}Not installed${NC}"
+        if [ "$auto_fix" -eq 1 ]; then
+            ensure_flatpak
+        fi
     fi
-    
-    echo -e "\n${GREEN}[✔] Doctor diagnostic complete!${NC}"
+
+    # 7. GPU & Vulkan
+    echo -n "[7/8] GPU & Vulkan Acceleration: "
+    if command -v lspci >/dev/null 2>&1; then
+        local gpu_name
+        gpu_name=$(lspci | grep -iE 'vga|3d' | head -n 1 | sed 's/^[^ ]* [^:]*: //' | xargs || echo "Unknown")
+        if ls /usr/share/vulkan/icd.d/*.json >/dev/null 2>&1; then
+            echo -e "${GREEN}${gpu_name} (Vulkan ICD ready)${NC}"
+        else
+            echo -e "${YELLOW}${gpu_name} (No Vulkan ICD found - run 'vld drivers')${NC}"
+        fi
+    else
+        echo -e "${YELLOW}pciutils not installed${NC}"
+    fi
+
+    # 8. Audio Stack (PipeWire)
+    echo -n "[8/8] Audio Stack (PipeWire): "
+    if pgrep -x pipewire >/dev/null 2>&1; then
+        echo -e "${GREEN}Running (PipeWire active)${NC}"
+    elif command -v pipewire >/dev/null 2>&1; then
+        echo -e "${YELLOW}Installed (not running in current session)${NC}"
+    else
+        echo -e "${YELLOW}Not installed (run 'vld drivers')${NC}"
+    fi
+
+    echo -e "\n${GREEN}[OK] Doctor diagnostic complete!${NC}"
+    if [ "$auto_fix" -eq 0 ]; then
+        echo "Tip: Run 'vld doctor --fix' to automatically repair detected issues."
+    fi
 }
 
 cmd_update() {
     check_db_lock
     if command -v veldra-update >/dev/null 2>&1; then
-        sudo veldra-update
+        $SUDO veldra-update
     else
         echo -e "${BOLD}[vld]${NC} Updating packages..."
-        sudo pacman -Syu --noconfirm
+        $SUDO pacman -Syu --noconfirm
+        if command -v flatpak >/dev/null 2>&1; then
+            flatpak update -y 2>/dev/null || true
+        fi
     fi
 }
 
@@ -252,27 +488,39 @@ case "$cmd" in
     info|show)
         cmd_info "$@"
         ;;
+    list|ls|l)
+        cmd_list "$@"
+        ;;
     clean|c)
         cmd_clean
         ;;
+    drivers|driver|hw)
+        cmd_drivers
+        ;;
+    gaming|games|game)
+        cmd_gaming
+        ;;
     doctor|check)
-        cmd_doctor
+        cmd_doctor "$@"
         ;;
     update|upgrade|up|u)
         cmd_update
         ;;
     help|--help|-h|*)
-        echo -e "${BOLD}${CYAN}vld — Veldra Linux Package Manager CLI (v0.1.8)${NC}"
+        echo -e "${BOLD}${CYAN}vld - Veldra Linux Package Manager CLI (v0.2.0)${NC}"
         echo "Usage: vld <command> [arguments]"
         echo ""
         echo "Commands:"
-        echo "  install <pkg...>   Smart install (checks repositories, falls back to Flathub)"
-        echo "  remove  <pkg...>   Cleanly remove packages or applications"
+        echo "  install <pkg...>   Smart install (native repositories + Flathub + app aliases)"
+        echo "  remove  <pkg...>   Cleanly remove native packages or Flatpak applications"
         echo "  search  <query>    Search both native packages and Flathub apps"
         echo "  info    <pkg>      Show detailed information about a package"
-        echo "  update             Full system update (runs veldra-update)"
-        echo "  clean              Free up disk space (cleans caches and old logs)"
-        echo "  doctor             Run system diagnostic checks (ZRAM, DB locks, network)"
+        echo "  list [native|apps] List installed native packages and Flathub apps"
+        echo "  update             Full system + Flatpak update (runs veldra-update)"
+        echo "  clean              Remove orphans, clean caches, vacuum logs and unused runtimes"
+        echo "  drivers            Auto-detect CPU/GPU/Audio and install optimal drivers"
+        echo "  gaming             Install complete gaming stack (Steam, GameMode, MangoHud, Wine)"
+        echo "  doctor [--fix]     Run 8-point system health check (use --fix to auto-repair)"
         echo "  help               Show this help message"
         ;;
 esac

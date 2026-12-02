@@ -17,9 +17,10 @@ set -euo pipefail
 # ---- Configuration ----
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
+VELDRA_VERSION="$(tr -d '[:space:]' < "${PROJECT_DIR}/version" 2>/dev/null || echo "0.2.0")"
 ROOTFS="${PROJECT_DIR}/bootstrap/rootfs"
 ISO_WORK="${PROJECT_DIR}/iso/work"
-ISO_OUT="${PROJECT_DIR}/iso/veldra-0.1.0-live-amd64.iso"
+ISO_OUT="${PROJECT_DIR}/iso/veldra-${VELDRA_VERSION}-live-amd64.iso"
 
 KERNEL_VERSION="$(uname -r)"
 HOST_KERNEL="/boot/vmlinuz-${KERNEL_VERSION}"
