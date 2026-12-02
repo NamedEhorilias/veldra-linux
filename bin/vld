@@ -82,6 +82,11 @@ cmd_install() {
         exit 1
     fi
 
+    if [ "${1,,}" = "macshell" ]; then
+        shift 1
+        exec veldra-macshell install "$@"
+    fi
+
     check_db_lock
 
     local packages_pacman=()
@@ -126,6 +131,17 @@ cmd_remove() {
         echo "Usage: vld remove <package_name...>"
         exit 1
     fi
+    if [ $# -eq 1 ] && [ "${1,,}" = "macshell" ]; then
+        exec veldra-macshell install
+    fi
+    if [ $# -eq 2 ] && [ "${1,,}" = "macshell" ]; then
+        exec veldra-macshell install "$2"
+    fi
+
+    if [ $# -eq 1 ] && [ "${1,,}" = "macshell" ]; then
+        exec veldra-macshell remove
+    fi
+
     check_db_lock
 
     for raw_pkg in "$@"; do
@@ -453,6 +469,12 @@ cmd_doctor() {
         echo -e "${YELLOW}Not installed (run 'vld drivers')${NC}"
     fi
 
+    # Optional MacShell diagnostic if installed
+    if [ -d "${HOME}/.config/quickshell/MacShell" ] && command -v veldra-macshell >/dev/null 2>&1; then
+        echo ""
+        veldra-macshell doctor || true
+    fi
+
     echo -e "\n${GREEN}[OK] Doctor diagnostic complete!${NC}"
     if [ "$auto_fix" -eq 0 ]; then
         echo "Tip: Run 'vld doctor --fix' to automatically repair detected issues."
@@ -493,9 +515,11 @@ cmd_benchmark() {
     cpu_sec=$(awk -v s="$t_start" -v e="$t_end" 'BEGIN {printf "%.2f s (%.0f MB/s)", (e-s)/1e9, 128/((e-s)/1e9)}')
     echo -e "${GREEN}${cpu_sec}${NC}"
 
-    # 2. Disk sequential write test (256MB in /tmp)
+    # 2. Disk sequential write test (256MB in safe mktemp file)
     echo -n "[2/3] Storage Write Throughput (256MB sync): "
-    local test_file="/tmp/.veldra_bench_$$"
+    local test_file
+    test_file=$(mktemp /tmp/veldra-bench.XXXXXX)
+    trap 'rm -f "$test_file"' RETURN
     local disk_speed
     disk_speed=$(dd if=/dev/zero of="$test_file" bs=1M count=256 conv=fdatasync 2>&1 | awk -F',' '/copied/ {print $NF}' | xargs || echo "N/A")
     rm -f "$test_file"
@@ -512,9 +536,12 @@ cmd_benchmark() {
 }
 
 cmd_update() {
+    if [ "${1,,}" = "macshell" ]; then
+        exec veldra-macshell update
+    fi
     check_db_lock
     if command -v veldra-update >/dev/null 2>&1; then
-        $SUDO veldra-update
+        $SUDO veldra-update "$@"
     else
         echo -e "${BOLD}[vld]${NC} Updating packages..."
         $SUDO pacman -Syu --noconfirm
@@ -591,11 +618,14 @@ case "$cmd" in
     rescue|recover)
         exec veldra-rescue "$@"
         ;;
+    macshell)
+        exec veldra-macshell "$@"
+        ;;
     benchmark|bench)
         cmd_benchmark
         ;;
     update|upgrade|up|u)
-        cmd_update
+        cmd_update "$@"
         ;;
     help|--help|-h|*)
         echo -e "${BOLD}${CYAN}vld - Veldra Linux System & Package Manager CLI (v1.1.0)${NC}"

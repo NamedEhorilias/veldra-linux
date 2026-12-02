@@ -77,7 +77,7 @@ fn main() {
                 );
             }
         }
-        "status" | _ => {
+        _ => {
             let daemon_live = fs::metadata(STATE_FILE).is_ok();
             let amdgpu_devs = find_amdgpu_devices().len();
             let cpu_gov = read_cpu_governor();

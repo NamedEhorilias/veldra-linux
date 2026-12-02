@@ -103,7 +103,7 @@ else
     REPO_URL="https://github.com/NamedEhorilias/veldra-linux.git"
     if git clone --depth 1 "$REPO_URL" "$TEMP_DIR/repo" 2>/dev/null; then
         # Verify shell scripts with bash -n before atomically installing to /usr/bin
-        for tool in vld veldra-install veldra-update veldra-update-notify veldra-hub veldra-snap veldra-power veldra-shield veldra-mirrors veldra-run veldra-proton veldra-firstboot veldra-wifi-aic8800 veldra-rescue; do
+        for tool in vld veldra-install veldra-update veldra-update-notify veldra-hub veldra-snap veldra-power veldra-shield veldra-mirrors veldra-run veldra-proton veldra-firstboot veldra-wifi-aic8800 veldra-rescue veldra-macshell; do
             src="$TEMP_DIR/repo/bin/$tool"
             if [ -s "$src" ]; then
                 if bash -n "$src" 2>/dev/null; then
@@ -114,13 +114,8 @@ else
             fi
         done
 
-        # Install native Rust daemon & CLI binaries
-        for bin_tool in veldra-daemon veldra-ctl; do
-            src="$TEMP_DIR/repo/bin/$bin_tool"
-            if [ -s "$src" ]; then
-                install -m 755 "$src" "/usr/bin/$bin_tool"
-            fi
-        done
+        # Security: Do NOT blindly overwrite compiled ELF binaries (veldra-daemon/veldra-ctl)
+        # from remote git main without cryptographic package signature verification.
 
         # Systemd service for veldra-daemon
         if [ -f "$TEMP_DIR/repo/etc/systemd/system/veldra-daemon.service" ]; then

@@ -22,9 +22,19 @@ ROOTFS="${PROJECT_DIR}/bootstrap/rootfs"
 ISO_WORK="${PROJECT_DIR}/iso/work"
 ISO_OUT="${PROJECT_DIR}/iso/veldra-${VELDRA_VERSION}-live-amd64.iso"
 
-KERNEL_VERSION="$(uname -r)"
-HOST_KERNEL="/boot/vmlinuz-${KERNEL_VERSION}"
-HOST_MODULES="/lib/modules/${KERNEL_VERSION}"
+# Prefer native Veldra kernel installed in bootstrap/rootfs (never mix host Fedora kernel!)
+NATIVE_KVER="$(find "${ROOTFS}/usr/lib/modules" -maxdepth 1 -mindepth 1 -type d ! -name '*.fc*' -printf '%f\n' 2>/dev/null | grep -v 'lts' | sort -V | tail -n 1 || true)"
+if [ -n "$NATIVE_KVER" ] && [ -f "${ROOTFS}/boot/vmlinuz-linux" ]; then
+    KERNEL_VERSION="$NATIVE_KVER"
+    HOST_KERNEL="${ROOTFS}/boot/vmlinuz-linux"
+    HOST_MODULES="${ROOTFS}/usr/lib/modules/${KERNEL_VERSION}"
+    USE_NATIVE_KERNEL=1
+else
+    KERNEL_VERSION="$(uname -r)"
+    HOST_KERNEL="/boot/vmlinuz-${KERNEL_VERSION}"
+    HOST_MODULES="/lib/modules/${KERNEL_VERSION}"
+    USE_NATIVE_KERNEL=0
+fi
 
 VOLUME_ID="VELDRA_LIVE"
 
@@ -62,33 +72,26 @@ if [ "${1:-}" != "--no-clean" ]; then
 fi
 mkdir -p "$ISO_WORK"/{live,boot/grub,isolinux,EFI/BOOT}
 
-# ---- Step 1: Copy kernel into rootfs ----
+# ---- Step 1: Verify kernel and modules in rootfs ----
 info "Step 1: Preparing kernel and modules..."
 
-# Copy kernel
-sudo cp "$HOST_KERNEL" "${ROOTFS}/boot/vmlinuz-${KERNEL_VERSION}"
-sudo chmod 644 "${ROOTFS}/boot/vmlinuz-${KERNEL_VERSION}"
-sudo ln -sf "vmlinuz-${KERNEL_VERSION}" "${ROOTFS}/boot/vmlinuz"
-
-# Copy kernel modules (including out-of-tree extra/ such as aic8800_fdrv + aic_load_fw)
-if [ ! -d "${ROOTFS}/lib/modules/${KERNEL_VERSION}" ]; then
-    info "  Copying kernel modules (~400MB)..."
-    sudo mkdir -p "${ROOTFS}/lib/modules/"
-    sudo cp -a "$HOST_MODULES" "${ROOTFS}/lib/modules/${KERNEL_VERSION}"
-    ok "  Kernel modules copied"
-else
-    ok "  Kernel modules already present"
-fi
-
-# Verify AIC8800D80 Wi-Fi 6 modules + firmware + usb_modeswitch are present offline in Live ISO
-if [ -d "${HOST_MODULES}/extra" ]; then
-    sudo mkdir -p "${ROOTFS}/lib/modules/${KERNEL_VERSION}/extra"
-    sudo cp -a "${HOST_MODULES}/extra"/aic* "${ROOTFS}/lib/modules/${KERNEL_VERSION}/extra/" 2>/dev/null || true
+if [ "$USE_NATIVE_KERNEL" -eq 1 ]; then
+    sudo ln -sf "vmlinuz-linux" "${ROOTFS}/boot/vmlinuz"
     sudo depmod -b "${ROOTFS}" "${KERNEL_VERSION}" 2>/dev/null || true
-    ok "  AIC8800D80 kernel modules & depmod index verified in Live ISO"
+    ok "  Using native Veldra kernel ${KERNEL_VERSION} with DKMS modules"
+else
+    sudo cp "$HOST_KERNEL" "${ROOTFS}/boot/vmlinuz-${KERNEL_VERSION}"
+    sudo chmod 644 "${ROOTFS}/boot/vmlinuz-${KERNEL_VERSION}"
+    sudo ln -sf "vmlinuz-${KERNEL_VERSION}" "${ROOTFS}/boot/vmlinuz"
+    if [ ! -d "${ROOTFS}/lib/modules/${KERNEL_VERSION}" ]; then
+        info "  Copying kernel modules (~400MB)..."
+        sudo mkdir -p "${ROOTFS}/lib/modules/"
+        sudo cp -a "$HOST_MODULES" "${ROOTFS}/lib/modules/${KERNEL_VERSION}"
+        ok "  Kernel modules copied"
+    fi
 fi
 
-ok "Kernel ${KERNEL_VERSION} installed in rootfs"
+ok "Kernel ${KERNEL_VERSION} ready in rootfs"
 
 # ---- Step 2: Build initramfs ----
 info "Step 2: Building initramfs..."
@@ -206,7 +209,7 @@ ok "  Initramfs built: ${INITRAMFS_SIZE}"
 
 # ---- Step 3: Copy kernel to ISO ----
 info "Step 3: Copying kernel to ISO layout..."
-sudo cp "${ROOTFS}/boot/vmlinuz-${KERNEL_VERSION}" "${ISO_WORK}/boot/vmlinuz"
+sudo cp "${HOST_KERNEL}" "${ISO_WORK}/boot/vmlinuz"
 sudo chmod 644 "${ISO_WORK}/boot/vmlinuz"
 ok "Kernel copied"
 

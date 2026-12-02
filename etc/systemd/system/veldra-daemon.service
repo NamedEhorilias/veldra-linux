@@ -9,6 +9,27 @@ Restart=always
 RestartSec=2
 OOMScoreAdjust=-900
 Nice=-5
+RuntimeDirectory=veldra-daemon
+RuntimeDirectoryMode=0755
+
+# Systemd Security Sandboxing (least privilege while retaining sysfs/proc control)
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+ProtectHome=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=CAP_KILL CAP_SYS_NICE CAP_DAC_OVERRIDE
+ReadOnlyPaths=/
+ReadWritePaths=/run/veldra-daemon /var/log /sys/devices/system/cpu /sys/class/drm /proc
 
 [Install]
 WantedBy=multi-user.target

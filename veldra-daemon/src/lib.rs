@@ -129,6 +129,7 @@ pub const DESKTOP_PROTECTED: &[(&str, i32)] = &[
     ("Xwayland", -850),
     ("pipewire", -800),
     ("wireplumber", -800),
+    ("quickshell", -800),
     ("sshd", -700),
 ];
 
@@ -181,13 +182,13 @@ pub fn parse_psi(content: &str) -> MemoryPsi {
                         psi.full_avg10 = v;
                     }
                 }
-            } else if let Some(val_str) = token.strip_prefix("avg60=") {
-                if let Ok(v) = val_str.parse::<f64>() {
-                    if is_some {
-                        psi.some_avg60 = v;
-                    } else {
-                        psi.full_avg60 = v;
-                    }
+            } else if let Some(val_str) = token.strip_prefix("avg60=")
+                && let Ok(v) = val_str.parse::<f64>()
+            {
+                if is_some {
+                    psi.some_avg60 = v;
+                } else {
+                    psi.full_avg60 = v;
                 }
             }
         }
@@ -408,20 +409,20 @@ pub fn read_hwmon_sensors() -> Vec<SensorReading> {
             if !input_path.exists() {
                 continue;
             }
-            if let Ok(raw) = fs::read_to_string(&input_path) {
-                if let Ok(milli_c) = raw.trim().parse::<f64>() {
-                    let temp_c = milli_c / 1000.0;
-                    if temp_c > 0.0 && temp_c < 150.0 {
-                        let label_path = path.join(format!("temp{}_label", idx));
-                        let label = fs::read_to_string(&label_path)
-                            .map(|s| s.trim().to_string())
-                            .unwrap_or_else(|_| format!("temp{}", idx));
-                        readings.push(SensorReading {
-                            chip: chip.clone(),
-                            label,
-                            temp_c,
-                        });
-                    }
+            if let Ok(raw) = fs::read_to_string(&input_path)
+                && let Ok(milli_c) = raw.trim().parse::<f64>()
+            {
+                let temp_c = milli_c / 1000.0;
+                if temp_c > 0.0 && temp_c < 150.0 {
+                    let label_path = path.join(format!("temp{}_label", idx));
+                    let label = fs::read_to_string(&label_path)
+                        .map(|s| s.trim().to_string())
+                        .unwrap_or_else(|_| format!("temp{}", idx));
+                    readings.push(SensorReading {
+                        chip: chip.clone(),
+                        label,
+                        temp_c,
+                    });
                 }
             }
         }
@@ -445,10 +446,10 @@ pub fn find_amdgpu_devices() -> Vec<PathBuf> {
         }
         let dev_path = entry.path().join("device");
         let vendor_path = dev_path.join("vendor");
-        if let Ok(vendor) = fs::read_to_string(&vendor_path) {
-            if vendor.trim().eq_ignore_ascii_case("0x1002") {
-                devices.push(dev_path);
-            }
+        if let Ok(vendor) = fs::read_to_string(&vendor_path)
+            && vendor.trim().eq_ignore_ascii_case("0x1002")
+        {
+            devices.push(dev_path);
         }
     }
     devices
@@ -522,9 +523,7 @@ pub fn enter_gaming_hw_state(saved: &SavedHwState, dry_run: bool) -> (usize, usi
     };
     let mut gpus = 0usize;
     for (level_path, _) in &saved.gpu_levels {
-        if dry_run {
-            gpus += 1;
-        } else if fs::write(level_path, "high\n").is_ok() {
+        if dry_run || fs::write(level_path, "high\n").is_ok() {
             gpus += 1;
         }
     }
@@ -540,9 +539,7 @@ pub fn restore_hw_state(saved: &SavedHwState, dry_run: bool) -> (usize, usize) {
     };
     let mut gpus = 0usize;
     for (level_path, prev_level) in &saved.gpu_levels {
-        if dry_run {
-            gpus += 1;
-        } else if fs::write(level_path, format!("{}\n", prev_level)).is_ok() {
+        if dry_run || fs::write(level_path, format!("{}\n", prev_level)).is_ok() {
             gpus += 1;
         }
     }

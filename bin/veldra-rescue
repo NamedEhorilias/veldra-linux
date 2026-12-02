@@ -90,20 +90,54 @@ cmd_fix_pacman() {
     echo -e "${GREEN}[OK] Package database and keyring repaired.${NC}"
 }
 
+cmd_fix_btrfs() {
+    local root_dev="$1"
+    if [ -z "$root_dev" ] || [ ! -b "$root_dev" ]; then
+        echo -e "${RED}Error: Specify Btrfs root block device (e.g. veldra-rescue fix-btrfs /dev/sda3).${NC}"
+        exit 1
+    fi
+    local top_mnt
+    top_mnt=$(mktemp -d /tmp/veldra-rescue-btrfs.XXXXXX)
+    trap '$SUDO umount "$top_mnt" 2>/dev/null || true; rmdir "$top_mnt" 2>/dev/null || true' RETURN
+
+    $SUDO mount -o subvolid=5 "$root_dev" "$top_mnt"
+    if [ -d "$top_mnt/@" ]; then
+        echo -e "${GREEN}[OK] Subvolume @ already exists on ${root_dev}. No emergency recovery needed.${NC}"
+        exit 0
+    fi
+    if [ ! -d "$top_mnt/@snapshots" ]; then
+        echo -e "${RED}Error: Neither @ nor @snapshots found on ${root_dev}.${NC}"
+        exit 1
+    fi
+    local latest_snap
+    latest_snap=$(find "$top_mnt/@snapshots" -maxdepth 1 -mindepth 1 -type d | sort -r | head -n 1 || true)
+    if [ -z "$latest_snap" ]; then
+        echo -e "${RED}Error: No snapshots found inside @snapshots to recover @.${NC}"
+        exit 1
+    fi
+    echo -e "${YELLOW}[!] Missing @ detected (interrupted rollback). Recovering @ from $(basename "$latest_snap")...${NC}"
+    $SUDO btrfs subvolume snapshot "$latest_snap" "$top_mnt/@" >/dev/null
+    sync
+    echo -e "${GREEN}[OK] Recovered @ subvolume from $(basename "$latest_snap")! You can reboot now.${NC}"
+}
+
 cmd="${1:-check}"
+shift 1 2>/dev/null || true
 case "$cmd" in
     --check|check|status) cmd_check ;;
     fix-grub)             cmd_fix_grub ;;
     fix-initramfs)        cmd_fix_initramfs ;;
     fix-pacman)           cmd_fix_pacman ;;
+    fix-btrfs)            cmd_fix_btrfs "$@" ;;
     help|-h|--help|*)
-        echo -e "${BOLD}${CYAN}veldra-rescue - Veldra Linux Emergency Recovery Tool (v1.1.0)${NC}"
-        echo "Usage: veldra-rescue <command>"
+        echo -e "${BOLD}${CYAN}veldra-rescue - Veldra Linux Emergency Recovery Tool (v1.1.1)${NC}"
+        echo "Usage: veldra-rescue <command> [args]"
         echo ""
         echo "Commands:"
-        echo "  check          Run 5-point boot, filesystem, daemon, and DB diagnostics"
-        echo "  fix-grub       Reinstall UEFI GRUB fallback and regenerate grub.cfg"
-        echo "  fix-initramfs  Force-rebuild all kernel initramfs images"
-        echo "  fix-pacman     Clear stale DB locks and reinitialize PGP keyring"
+        echo "  check              Run 5-point boot, filesystem, daemon, and DB diagnostics"
+        echo "  fix-grub           Reinstall UEFI GRUB fallback and regenerate grub.cfg"
+        echo "  fix-initramfs      Force-rebuild all kernel initramfs images"
+        echo "  fix-pacman         Clear stale DB locks and reinitialize PGP keyring"
+        echo "  fix-btrfs <dev>    Recover missing @ subvolume after power-loss mid-rollback"
         ;;
 esac

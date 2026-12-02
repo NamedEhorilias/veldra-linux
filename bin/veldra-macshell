@@ -1,0 +1,267 @@
+#!/bin/bash
+# Veldra Linux - Native Upstream MacShell Integration Manager (veldra-macshell)
+# Upstream: https://github.com/0-ss/MacShell (zero-fork integration)
+# Optional component: never touches KDE, GNOME, XFCE, or CLI setups.
+set -e
+
+RED="\033[0;31m"
+GREEN="\033[0;32m"
+YELLOW="\033[1;33m"
+CYAN="\033[0;36m"
+BOLD="\033[1m"
+NC="\033[0m"
+
+MACSHELL_REPO="https://github.com/0-ss/MacShell.git"
+TARGET_HOME="${VELDRA_MACSHELL_HOME:-${HOME}}"
+if [ -z "${VELDRA_MACSHELL_HOME:-}" ] && [ "$EUID" -eq 0 ] && [ -n "${SUDO_USER:-}" ]; then
+    TARGET_HOME=$(getent passwd "$SUDO_USER" | cut -d: -f6)
+fi
+
+SUDO=""
+if [ "$EUID" -ne 0 ]; then
+    SUDO="sudo"
+fi
+
+run_as_user() {
+    if [ -z "${VELDRA_MACSHELL_HOME:-}" ] && [ "$EUID" -eq 0 ] && [ -n "${SUDO_USER:-}" ]; then
+        sudo -u "$SUDO_USER" HOME="$TARGET_HOME" "$@"
+    else
+        "$@"
+    fi
+}
+
+backup_configs() {
+    local reason="${1:-backup}"
+    local ts
+    ts=$(date +"%Y-%m-%d_%H-%M-%S")
+    local bdir="${TARGET_HOME}/.local/share/veldra-macshell-backups/${ts}_${reason}"
+    run_as_user mkdir -p "$bdir"
+    for d in hypr macbar macdock quickshell; do
+        if [ -d "${TARGET_HOME}/.config/${d}" ]; then
+            run_as_user cp -a "${TARGET_HOME}/.config/${d}" "${bdir}/${d}" 2>/dev/null || true
+        fi
+    done
+    echo -e "${GREEN}[OK] Config backup saved to ${bdir}${NC}"
+}
+
+cmd_install() {
+    local low_power=0
+    for arg in "$@"; do
+        [ "$arg" = "--low-power" ] && low_power=1
+    done
+
+    echo -e "${BOLD}${CYAN}=== Installing MacShell (Upstream 0-ss/MacShell) for Veldra Linux ===${NC}\n"
+
+    # 1. Install native Hyprland, Qt6, PipeWire, BlueZ, and MacShell runtime tools
+    echo -e "${CYAN}[1/4] Installing Hyprland, Qt6/QML, audio, Bluetooth, and Wayland utilities...${NC}"
+    $SUDO pacman -S --needed --noconfirm \
+        hyprland hyprlock xdg-desktop-portal-hyprland polkit-kde-agent \
+        qt6-declarative qt6-wayland qt6-shadertools qt6-svg qt6ct \
+        grim wl-clipboard cliphist libnotify wf-recorder hyprpicker hyprsunset \
+        brightnessctl inotify-tools inter-font papirus-icon-theme kitty \
+        pipewire pipewire-alsa pipewire-pulse pipewire-jack wireplumber \
+        bluez bluez-utils networkmanager curl tar rsync git
+
+    # 2. Check Quickshell (required >= 0.3.0)
+    echo -e "${CYAN}[2/4] Checking Quickshell availability...${NC}"
+    if ! command -v qs >/dev/null 2>&1; then
+        if pacman -Si quickshell >/dev/null 2>&1; then
+            $SUDO pacman -S --needed --noconfirm quickshell
+        elif command -v yay >/dev/null 2>&1; then
+            run_as_user yay -S --needed --noconfirm quickshell
+        elif command -v paru >/dev/null 2>&1; then
+            run_as_user paru -S --needed --noconfirm quickshell
+        else
+            echo -e "${YELLOW}[!] 'quickshell' is not in core/extra repos and no AUR helper (yay/paru) is installed.${NC}"
+            echo "    Install quickshell (>= 0.3.0) via AUR or build from https://quickshell.org, then re-run 'vld install macshell'."
+        fi
+    fi
+
+    # 3. Enable required system services WITHOUT enabling conflicting power-profiles-daemon
+    echo -e "${CYAN}[3/4] Enabling NetworkManager and Bluetooth (preserving veldra-daemon/veldra-power)...${NC}"
+    $SUDO systemctl enable --now NetworkManager.service 2>/dev/null || true
+    $SUDO systemctl enable --now bluetooth.service 2>/dev/null || true
+
+    # 4. Clone upstream MacShell and run its installer cleanly with --no-deps --no-services
+    echo -e "${CYAN}[4/4] Fetching upstream MacShell and installing to ${TARGET_HOME}/.config/quickshell/...${NC}"
+    backup_configs "pre-install"
+
+    local tmp_dir
+    tmp_dir=$(mktemp -d)
+    trap 'rm -rf "$tmp_dir"' EXIT
+    chmod 755 "$tmp_dir"
+
+    if ! git clone --depth 1 "$MACSHELL_REPO" "$tmp_dir/MacShell"; then
+        echo -e "${RED}[veldra-macshell] Error: Failed to clone ${MACSHELL_REPO}.${NC}"
+        exit 1
+    fi
+
+    local extra_flags=()
+    if [ "$low_power" -eq 1 ]; then
+        extra_flags+=(--low-power)
+        echo -e "${CYAN}-> Applying --low-power preset (recommended for RX 470 4GB + 8GB RAM during heavy gaming)${NC}"
+    fi
+
+    run_as_user bash "$tmp_dir/MacShell/install.sh" -y --no-deps --no-services --local "${extra_flags[@]}"
+
+    echo -e "\n${GREEN}[OK] MacShell installed cleanly without forking upstream!${NC}"
+    echo "Tip: Start inside Hyprland with 'macshell-start' or 'qs -c MacShell'."
+    echo "Tip: Run 'vld doctor' to verify Hyprland, Quickshell, shaders, and services."
+}
+
+cmd_update() {
+    echo -e "${BOLD}${CYAN}=== Updating MacShell (Preserving User Settings) ===${NC}\n"
+    backup_configs "pre-update"
+
+    local tmp_dir
+    tmp_dir=$(mktemp -d)
+    trap 'rm -rf "$tmp_dir"' EXIT
+    chmod 755 "$tmp_dir"
+
+    if ! git clone --depth 1 "$MACSHELL_REPO" "$tmp_dir/MacShell"; then
+        echo -e "${RED}[veldra-macshell] Error: Could not reach ${MACSHELL_REPO}.${NC}"
+        exit 1
+    fi
+
+    run_as_user bash "$tmp_dir/MacShell/install.sh" -y --no-deps --no-services --local
+    echo -e "\n${GREEN}[OK] MacShell updated! Your settings in ~/.config/macbar and ~/.config/macdock were preserved.${NC}"
+}
+
+cmd_remove() {
+    echo -e "${BOLD}${CYAN}=== Safely Removing MacShell (Preserving Hyprland & User Configs) ===${NC}\n"
+    backup_configs "pre-remove"
+
+    local tmp_dir
+    tmp_dir=$(mktemp -d)
+    trap 'rm -rf "$tmp_dir"' EXIT
+    chmod 755 "$tmp_dir"
+
+    if git clone --depth 1 "$MACSHELL_REPO" "$tmp_dir/MacShell" 2>/dev/null; then
+        run_as_user bash "$tmp_dir/MacShell/install.sh" -y --uninstall || true
+    else
+        # Safe offline fallback removal: only removes MacShell/MacLock dirs, never Hyprland config
+        run_as_user rm -rf "${TARGET_HOME}/.config/quickshell/MacShell" "${TARGET_HOME}/.config/quickshell/MacLock" "${TARGET_HOME}/.local/bin/macshell-start"
+    fi
+
+    echo -e "\n${GREEN}[OK] MacShell removed cleanly. Hyprland and user settings backup remain intact.${NC}"
+}
+
+cmd_import() {
+    local src_home="$1"
+    if [ -z "$src_home" ] || [ ! -d "$src_home/.config" ]; then
+        echo -e "${RED}[veldra-macshell] Error: Provide path to existing Fedora home directory (containing .config/).${NC}"
+        echo "Example: veldra-macshell import /mnt/fedora/home/username"
+        exit 1
+    fi
+
+    echo -e "${BOLD}${CYAN}=== Importing MacShell & Hyprland Configs from ${src_home} ===${NC}\n"
+    backup_configs "pre-fedora-import"
+
+    local imported=0
+    for d in hypr macbar macdock quickshell; do
+        if [ -d "${src_home}/.config/${d}" ]; then
+            echo -e "${CYAN}-> Importing .config/${d}...${NC}"
+            run_as_user mkdir -p "${TARGET_HOME}/.config"
+            run_as_user cp -a "${src_home}/.config/${d}" "${TARGET_HOME}/.config/"
+            imported=$((imported + 1))
+        fi
+    done
+
+    if [ "$imported" -eq 0 ]; then
+        echo -e "${YELLOW}[!] No hypr, macbar, macdock, or quickshell folders found in ${src_home}/.config.${NC}"
+        exit 1
+    fi
+
+    echo -e "\n${GREEN}[OK] Imported ${imported} config folder(s) with prior backup saved!${NC}"
+}
+
+cmd_doctor() {
+    echo -e "${BOLD}${CYAN}=== MacShell & Hyprland Compatibility Diagnostics ===${NC}\n"
+
+    # 1. MacShell files
+    echo -n "[1/7] MacShell Installation: "
+    if [ -d "${TARGET_HOME}/.config/quickshell/MacShell" ]; then
+        echo -e "${GREEN}Installed (${TARGET_HOME}/.config/quickshell/MacShell)${NC}"
+    else
+        echo -e "${YELLOW}Not installed (run 'vld install macshell')${NC}"
+    fi
+
+    # 2. Hyprland
+    echo -n "[2/7] Hyprland Compositor: "
+    if command -v hyprctl >/dev/null 2>&1; then
+        local hv
+        hv=$(hyprctl version 2>/dev/null | head -n 1 || echo "installed")
+        echo -e "${GREEN}${hv}${NC}"
+    else
+        echo -e "${YELLOW}Not installed${NC}"
+    fi
+
+    # 3. Quickshell
+    echo -n "[3/7] Quickshell (qs): "
+    if command -v qs >/dev/null 2>&1; then
+        echo -e "${GREEN}$(qs --version 2>/dev/null || echo 'available')${NC}"
+    else
+        echo -e "${YELLOW}Missing (required >= 0.3.0)${NC}"
+    fi
+
+    # 4. Qt6 ShaderTools (qsb for Liquid Glass)
+    echo -n "[4/7] Qt6 Shader Compiler (qsb): "
+    if command -v qsb >/dev/null 2>&1 || [ -x /usr/lib/qt6/bin/qsb ]; then
+        echo -e "${GREEN}Available (Liquid Glass shader supported)${NC}"
+    else
+        echo -e "${YELLOW}Missing qt6-shadertools (will fall back to plain blur)${NC}"
+    fi
+
+    # 5. MacLock PAM (/etc/pam.d/hyprlock)
+    echo -n "[5/7] MacLock PAM (/etc/pam.d/hyprlock): "
+    if [ -f /etc/pam.d/hyprlock ]; then
+        echo -e "${GREEN}Present${NC}"
+    else
+        echo -e "${YELLOW}Missing (install 'hyprlock' for MacLock)${NC}"
+    fi
+
+    # 6. Core Services (PipeWire, NetworkManager, BlueZ)
+    echo -n "[6/7] Audio / Network / Bluetooth: "
+    local svc_info=""
+    pgrep -x pipewire >/dev/null 2>&1 && svc_info="${svc_info}PipeWire:OK " || svc_info="${svc_info}PipeWire:off "
+    systemctl is-active NetworkManager >/dev/null 2>&1 && svc_info="${svc_info}NM:OK " || svc_info="${svc_info}NM:off "
+    systemctl is-active bluetooth >/dev/null 2>&1 && svc_info="${svc_info}BlueZ:OK" || svc_info="${svc_info}BlueZ:off"
+    echo -e "${CYAN}${svc_info}${NC}"
+
+    # 7. Conflict Check (waybar, dunst, mako, swaync, power-profiles-daemon)
+    echo -n "[7/7] Conflict Audit: "
+    local conflicts=""
+    for p in waybar dunst mako swaync; do
+        pgrep -x "$p" >/dev/null 2>&1 && conflicts="${conflicts}${p} "
+    done
+    if systemctl is-active power-profiles-daemon >/dev/null 2>&1 && systemctl is-active veldra-daemon >/dev/null 2>&1; then
+        conflicts="${conflicts}power-profiles-daemon(conflicts-with-veldra-power) "
+    fi
+    if [ -z "$conflicts" ]; then
+        echo -e "${GREEN}No active conflicts detected${NC}"
+    else
+        echo -e "${YELLOW}Potential conflicts running: ${conflicts}${NC}"
+    fi
+}
+
+cmd="${1:-doctor}"
+shift 1 2>/dev/null || true
+
+case "$cmd" in
+    install)         cmd_install "$@" ;;
+    update|upgrade)  cmd_update ;;
+    remove|uninstall) cmd_remove ;;
+    import|migrate)  cmd_import "$@" ;;
+    doctor|check)    cmd_doctor ;;
+    help|-h|--help|*)
+        echo -e "${BOLD}${CYAN}veldra-macshell - Native Upstream MacShell Integration (v1.1.1)${NC}"
+        echo "Usage: veldra-macshell <command> [args]"
+        echo ""
+        echo "Commands:"
+        echo "  install [--low-power]  Install upstream MacShell + Hyprland + Qt6 dependencies"
+        echo "  update                 Update MacShell while preserving user settings (with backup)"
+        echo "  remove                 Safely uninstall MacShell without touching Hyprland configs"
+        echo "  import <fedora_home>   Import Hyprland & MacShell configs from Fedora (with backup)"
+        echo "  doctor                 Verify Hyprland, Quickshell, shaders, PAM, services & conflicts"
+        ;;
+esac

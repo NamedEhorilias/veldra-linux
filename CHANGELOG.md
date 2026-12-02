@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [1.1.1] - 2026-12-02
 
+### Added
+- **Native Upstream MacShell Integration (`bin/veldra-macshell`)**: zero-fork integration with `https://github.com/0-ss/MacShell` via `vld install macshell [--low-power]`, `vld remove macshell`, `vld update macshell`, `vld macshell import <fedora_home>` (with automatic pre-import backup), `vld doctor` MacShell checks, `veldra-install` option `5) Hyprland + MacShell`, and `veldra-hub` Quick App Installer entry.
+- **Native Kernel + DKMS AIC8800D80 in `bootstrap/rootfs`**: installed native `linux` (`7.3.6-arch1-2`) + `linux-lts` (`6.18.66-1-lts`) + headers + `dkms` in `bootstrap/rootfs`, built and verified all 3 `aic8800/1.0.0` modules (`aic_load_fw`, `aic8800_fdrv`, `aic_zlp_quirk`) for both kernels with exact `vermagic`, `depends`, `modules.dep`, and `modules.alias` (`a69c:8d80` & `a69c:8d81`), and updated `iso/build-iso.sh` to use the native Veldra kernel instead of host Fedora kernel.
+- **Emergency Mid-Rollback Recovery (`veldra-rescue fix-btrfs <dev>`)**: recovers a missing `@` subvolume if power fails mid-rollback while preserving `@home`.
+- **Operation Break Veldra Documentation & Regression Suite**: added `SECURITY.md`, `TEST_REPORT.md`, `KNOWN_ISSUES.md`, `PERFORMANCE.md`, and `tests/operation_break_veldra.sh` (14/14 passing).
+
+### Security & Hardening
+- Fixed Critical `/tmp/.veldra_bench_$$` predictable temp file symlink vulnerability in `bin/vld` (replaced with `mktemp`).
+- Added full systemd sandboxing to `etc/systemd/system/veldra-daemon.service` (`NoNewPrivileges`, `PrivateNetwork`, `PrivateTmp`, `ProtectHome`, `MemoryDenyWriteExecute`, `ReadOnlyPaths=/`, scoped `CapabilityBoundingSet`).
+- Stopped `veldra-update` from blindly overwriting compiled ELF binaries from remote git `main`.
+- Tightened user home permissions in `veldra-install` to `chmod 700`.
+- Protected `quickshell` via `oom_score_adj = -800` in `veldra-daemon` and resolved all `cargo clippy` warnings in `veldra-daemon` to 0.
+
 ### Fixed
 - **AIC8800D80 Offline Live ISO & Mode-Switch (`1111:1111` -> `a69c:8d80` -> `a69c:8d81`)**: added exact SCSI CBW mode-switch config (`etc/usb_modeswitch.d/1111_1111`), complete udev rules (`99-veldra-aic8800.rules`), bundled `usb_modeswitch` binary, all `aic8800*` firmware directories, and `aic_load_fw.ko*` + `aic8800_fdrv.ko*` kernel modules + `depmod` in `bootstrap/rootfs` and `iso/build-iso.sh`.
 - **Safe Memory Guardian (`veldra-daemon`)**: completely removed forced `/proc/sys/vm/drop_caches` eviction (prevents microstutters), added `oom_score_adj` protection for compositors/PipeWire, and restricted emergency termination strictly to huge stateless compiler workers (`cc1`/`cc1plus`/`rustc`/`ld`/`mold`) so browsers, IDEs, editors, and games with unsaved data are never killed.

@@ -219,10 +219,12 @@ echo "1) KDE Plasma 6 (Full desktop + SDDM + Konsole + Dolphin + Firefox) [RECOM
 echo "2) XFCE 4 (Lightweight + LightDM + Thunar + Firefox)"
 echo "3) GNOME (Modern desktop + GDM + Nautilus + Firefox)"
 echo "4) Hyprland (Wayland Tiling + Waybar + Kitty + Wofi)"
-echo "5) Minimal CLI (Command line only)"
-read -p "Select desktop environment [1-5, default 1]: " DE_OPT
+echo "5) Hyprland + MacShell (macOS Tahoe-style bar/dock on Quickshell + Hyprland)"
+echo "6) Minimal CLI (Command line only)"
+read -p "Select desktop environment [1-6, default 1]: " DE_OPT
 DE_OPT="${DE_OPT:-1}"
 
+INSTALL_MACSHELL=0
 case "$DE_OPT" in
     1)
         SELECTED_DE="kde"
@@ -242,6 +244,12 @@ case "$DE_OPT" in
     4)
         SELECTED_DE="hyprland"
         DE_PACKAGES="hyprland waybar kitty wofi sddm firefox polkit-kde-agent qt6-wayland qt5-wayland ttf-dejavu noto-fonts"
+        DM_SERVICE="sddm.service"
+        ;;
+    5)
+        SELECTED_DE="hyprland-macshell"
+        INSTALL_MACSHELL=1
+        DE_PACKAGES="hyprland hyprlock kitty sddm firefox xdg-desktop-portal-hyprland polkit-kde-agent qt6-declarative qt6-wayland qt6-shadertools qt6-svg qt6ct grim wl-clipboard cliphist libnotify wf-recorder hyprpicker hyprsunset brightnessctl inotify-tools inter-font papirus-icon-theme ttf-dejavu noto-fonts"
         DM_SERVICE="sddm.service"
         ;;
     *)
@@ -375,7 +383,7 @@ mkdir -p "$MOUNT_TARGET/etc/sudoers.d"
 echo "%wheel ALL=(ALL:ALL) ALL" > "$MOUNT_TARGET/etc/sudoers.d/wheel"
 chmod 440 "$MOUNT_TARGET/etc/sudoers.d/wheel"
 chroot "$MOUNT_TARGET" chown -R "$USER_NAME:$USER_NAME" "/home/$USER_NAME" 2>/dev/null || true
-chroot "$MOUNT_TARGET" chmod 755 "/home/$USER_NAME" 2>/dev/null || true
+chroot "$MOUNT_TARGET" chmod 700 "/home/$USER_NAME" 2>/dev/null || true
 
 # Detect CPU microcode and GPU drivers automatically + install fallback linux-lts kernel
 HW_PACKAGES="linux-lts linux-lts-headers pipewire pipewire-alsa pipewire-pulse pipewire-jack wireplumber bluez bluez-utils zram-generator flatpak plymouth pciutils usbutils usb_modeswitch ufw reflector"

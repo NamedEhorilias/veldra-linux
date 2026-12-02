@@ -44,14 +44,19 @@ cmd_check() {
         echo -e "${YELLOW}Incomplete (missing udev rule or /etc/usb_modeswitch.d/1111:1111)${NC}"
     fi
 
-    # 3. Kernel modules (aic_load_fw + aic8800_fdrv)
-    echo -n "[3/5] Kernel Modules (aic_load_fw + aic8800_fdrv): "
+    # 3. Kernel modules (aic_load_fw + aic8800_fdrv + aic_zlp_quirk + DKMS)
+    echo -n "[3/5] Kernel Modules & DKMS ($(uname -r)): "
     if lsmod 2>/dev/null | grep -q "aic8800_fdrv"; then
         echo -e "${GREEN}Loaded and active${NC}"
     elif modinfo aic8800_fdrv >/dev/null 2>&1 && modinfo aic_load_fw >/dev/null 2>&1; then
-        echo -e "${YELLOW}Installed for current kernel $(uname -r) (not yet loaded)${NC}"
+        echo -e "${YELLOW}Installed for $(uname -r) (not yet loaded)${NC}"
     else
         echo -e "${YELLOW}Not installed for kernel $(uname -r) (run 'veldra-wifi-aic8800 install')${NC}"
+    fi
+    if command -v dkms >/dev/null 2>&1; then
+        local dkms_line
+        dkms_line=$(dkms status aic8800 2>/dev/null || true)
+        [ -n "$dkms_line" ] && echo -e "      DKMS: ${CYAN}${dkms_line}${NC}"
     fi
 
     # 4. Firmware files

@@ -32,6 +32,7 @@ fn log_event(msg: &str, dry_run: bool) {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn write_state_json(
     tier: PressureTier,
     mode: WorkloadMode,

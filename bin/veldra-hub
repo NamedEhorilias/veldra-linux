@@ -43,10 +43,11 @@ app_bundles_menu() {
         echo " 3) Communication      (Vesktop/Discord, Telegram)"
         echo " 4) Creator & Media    (OBS Studio, VLC, GIMP, Blender)"
         echo " 5) Developer Suite    (VS Code, Git, Docker, Neovim, tmux, Python)"
-        echo " 6) Install custom package or Flathub app"
+        echo " 6) MacShell for Hyprland (macOS Tahoe-style bar/dock via Quickshell)"
+        echo " 7) Install custom package or Flathub app"
         echo " 0) Back to Main Menu"
         echo ""
-        read -p "Select bundle [0-6]: " b_opt
+        read -p "Select bundle [0-7]: " b_opt
         case "$b_opt" in
             1)
                 vld install steam heroic lutris sober minecraft || true
@@ -69,6 +70,10 @@ app_bundles_menu() {
                 pause_prompt
                 ;;
             6)
+                vld install macshell || true
+                pause_prompt
+                ;;
+            7)
                 read -p "Enter package or app name(s): " custom_pkgs
                 if [ -n "$custom_pkgs" ]; then
                     # shellcheck disable=SC2086
